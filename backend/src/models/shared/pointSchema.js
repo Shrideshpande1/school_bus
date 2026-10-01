@@ -46,4 +46,40 @@ export const optionalPoint = () => ({ type: pointSchema, default: undefined });
 /** A required location, e.g. a route stop, which is meaningless without one. */
 export const requiredPoint = () => ({ type: pointSchema, required: true });
 
+/**
+ * GeoJSON LineString, for a route's drawn path along the road.
+ *
+ * Same trap as the Point above, and worth stating twice because it bit twice: an
+ * inline `type` default writes `{ type: 'LineString' }` with no coordinates for
+ * every route without a drawn path, and a sparse 2dsphere index rejects the
+ * insert — on the *next* write to the collection, not the one that caused it.
+ */
+export const lineStringSchema = new Schema(
+  {
+    type: { type: String, enum: ['LineString'], required: true, default: 'LineString' },
+    coordinates: {
+      type: [[Number]],
+      required: true,
+      validate: {
+        validator: (v) =>
+          Array.isArray(v) &&
+          // A line needs two points; one point is a Point, not a LineString.
+          v.length >= 2 &&
+          v.every(
+            (p) =>
+              Array.isArray(p) &&
+              p.length === 2 &&
+              Number.isFinite(p[0]) && p[0] >= -180 && p[0] <= 180 &&
+              Number.isFinite(p[1]) && p[1] >= -90 && p[1] <= 90,
+          ),
+        message: 'A path needs at least two [longitude, latitude] points within valid ranges.',
+      },
+    },
+  },
+  { _id: false },
+);
+
+/** An optional path: absent entirely unless drawn. Use with a sparse index. */
+export const optionalLineString = () => ({ type: lineStringSchema, default: undefined });
+
 export default pointSchema;

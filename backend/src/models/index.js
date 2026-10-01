@@ -5,9 +5,32 @@
  * workers and tests import from here rather than reaching for individual files,
  * which keeps `ref:` strings resolvable regardless of import order.
  */
+
+/* Platform */
 export { School } from './School.js';
 export { User } from './User.js';
 export { Session } from './Session.js';
+
+/* Observability */
 export { AuditLog } from './AuditLog.js';
 export { SecurityLog } from './SecurityLog.js';
 export { ErrorLog } from './ErrorLog.js';
+
+/* Fleet */
+export { Contractor } from './Contractor.js';
+export { Bus } from './Bus.js';
+export { BusDevice } from './BusDevice.js';
+
+/* People */
+export { Driver } from './Driver.js';
+export { Caretaker } from './Caretaker.js';
+export { Teacher } from './Teacher.js';
+
+/* Academic */
+export { SchoolClass } from './SchoolClass.js';
+export { Student } from './Student.js';
+
+/* Transport */
+export { Route } from './Route.js';
+export { RouteStop } from './RouteStop.js';
+export { TransportAssignment, assignmentInForceAt } from './TransportAssignment.js';
