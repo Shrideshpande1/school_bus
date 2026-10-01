@@ -47,6 +47,55 @@ Never expose stack traces to normal clients.
 | POST | `/api/v1/auth/logout-all` | Revoke every session, including live access tokens. |
 | POST | `/api/v1/auth/change-password` | Changes the password and signs every session out. |
 
+### Fleet — M3
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/contractors` | `contractor.view` |
+| GET | `/contractors/:id` | `contractor.view` |
+| POST | `/contractors` | `contractor.create` |
+| PATCH | `/contractors/:id` | `contractor.update` |
+| GET | `/buses` | `bus.view` |
+| GET | `/buses/capacity` | `bus.view` |
+| GET | `/buses/:id` | `bus.view` |
+| GET | `/buses/:id/manifest` | `manifest.view` or `assignment.view` |
+| POST | `/buses` | `bus.create` |
+| PATCH | `/buses/:id` | `bus.update` |
+| GET | `/devices` | `device.view` |
+| POST | `/devices` | `device.register` |
+| POST | `/devices/:id/revoke` | `device.revoke` |
+
+### Transport — M3
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/routes` | `route.view` |
+| GET | `/routes/:id` | `route.view` |
+| POST | `/routes` | `route.create` |
+| PATCH | `/routes/:id` | `route.update` |
+| GET | `/routes/:routeId/stops` | `stop.view` |
+| POST | `/routes/:routeId/stops` | `stop.create` |
+| PUT | `/routes/:routeId/stops/order` | `stop.update` |
+| PATCH | `/stops/:stopId` | `stop.update` |
+| DELETE | `/stops/:stopId` | `stop.update` |
+| POST | `/transport-assignments` | `assignment.create` |
+| POST | `/transport-assignments/:id/end` | `assignment.update` |
+| POST | `/transport-assignments/transfer` | `assignment.create` + `bus.assign` |
+| GET | `/students/:id/transport-history` | `assignment.view` |
+
+### People — M3
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/students` | `student.view` |
+| GET | `/me/children` | `child.view` or `student.view` |
+| GET | `/students/:id` | `student.view` or `child.view` + own-child check |
+| POST | `/students` | `student.create` |
+| PATCH | `/students/:id` | `student.update` |
+| POST | `/students/:id/parents` | `student.update` + `parent.update` |
+| DELETE | `/students/:id/parents/:parentUserId` | `student.update` + `parent.update` |
+| GET/POST/PATCH | `/drivers`, `/drivers/:id` | `driver.*` |
+| GET/POST/PATCH | `/caretakers`, `/caretakers/:id` | `caretaker.*` |
+| GET/POST/PATCH | `/teachers`, `/teachers/:id` | `teacher.*` |
+| GET/POST/PATCH | `/classes`, `/classes/:id` | `class.*` |
+
 ## Route groups (planned)
 /auth
 /schools
@@ -148,3 +197,30 @@ when it matches, and a mismatch is a `TENANT_MISMATCH` plus a security event.
 
 Counters live in Redis so limits are per deployment, not per process. IPv6
 addresses are collapsed to a /64 so one client cannot multiply its budget.
+
+
+## Conventions worth knowing
+
+**Identifiers.** Resources are addressed by `publicId` (`BUS-7F3K9Q`,
+`STU-8M2XT4`) rather than MongoDB ObjectId (ADR-017). Endpoints accept either,
+so internal callers holding an ObjectId work unchanged.
+
+**Coordinates.** The API speaks `{ lat, lng }`; GeoJSON `[lng, lat]` order is an
+internal storage detail and never crosses the boundary.
+
+**Literal paths before parameters.** `/buses/capacity` is declared before
+`/buses/:id`, and `/me/children` before `/students/:id`. Express matches in
+declaration order, so the reverse would route "capacity" as an id.
+
+**Sensitive fields.** Hidden by default and returned only on an explicit
+`?includeSensitive=true`, which is permission-checked and audited. A medical
+note is not something to return because a list query happened to include it.
+
+**Soft deletion.** `PATCH { isActive: false }`, not `DELETE`. An operational
+record that vanishes takes its history with it, and a bus referenced by last
+term's trips must still resolve. The one exception is `DELETE /stops/:stopId`,
+which is refused while any child is assigned to that stop.
+
+**Partial updates.** `PATCH` with only the changed fields. Immutable identity —
+`chassisNumber`, `publicId`, `schoolId` — is stripped by the validators, so a
+client that sends it is ignored rather than refused.

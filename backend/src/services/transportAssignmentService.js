@@ -279,7 +279,14 @@ export function assignStudent(ctx, params, { req } = {}) {
       session,
     });
 
-    return { assignment, previous, capacity };
+    /*
+     * Recomputed after the write. `capacity` above is the pre-check snapshot,
+     * and returning it would tell the UI the bus still has the seat this call
+     * just took.
+     */
+    const seats = await capacityFor(ctx, busId, { session });
+
+    return { assignment, previous, capacity: seats };
   });
 }
 

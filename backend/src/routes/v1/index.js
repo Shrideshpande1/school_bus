@@ -6,6 +6,9 @@
  */
 import { Router } from 'express';
 import authRoutes from './auth.routes.js';
+import fleetRoutes from './fleet.routes.js';
+import transportRoutes from './transport.routes.js';
+import peopleRoutes from './people.routes.js';
 import { env } from '../../config/env.js';
 
 const router = Router();
@@ -25,10 +28,18 @@ router.get('/', (_req, res) =>
 
 router.use('/auth', authRoutes);
 
+/**
+ * These three routers are mounted at the root rather than under a prefix,
+ * because their resources sit at top level in the documented API surface
+ * (`/buses`, `/routes`, `/students`). Grouping them by file keeps related
+ * permission checks together without inventing a URL segment for it.
+ */
+router.use(fleetRoutes); //     /contractors /buses /devices
+router.use(transportRoutes); // /routes /stops /transport-assignments
+router.use(peopleRoutes); //    /students /drivers /caretakers /teachers /classes
+
 // Mounted in later milestones:
-//   /schools /users /contractors /buses /devices /drivers /caretakers
-//   /teachers /classes /students /parents /transport-assignments
-//   /routes /stops /trips /tracking /incidents /emergencies
-//   /notifications /audit-logs /error-logs
+//   /trips /tracking /incidents /emergencies /notifications
+//   /schools /users /audit-logs /error-logs
 
 export default router;
