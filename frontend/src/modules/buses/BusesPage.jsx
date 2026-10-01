@@ -1,0 +1,176 @@
+import { useCallback, useState } from 'react';
+import { Bus as BusIcon, Plus, Pencil } from 'lucide-react';
+
+import { buses as busesApi } from '../../api/resources.js';
+import { useList, useDebounced } from '../../hooks/useResource.js';
+import { usePermission } from '../../hooks/useAuth.js';
+import { PERMISSIONS as P } from '../../constants/permissions.js';
+import {
+  Button,
+  DataTable,
+  NameCell,
+  PageHeader,
+  RowActions,
+  StatusBadge,
+  Badge,
+} from '../../components/ui/index.js';
+import { BusFormModal } from './BusFormModal.jsx';
+
+/**
+ * Fleet list.
+ *
+ * Seat usage is shown inline rather than behind a click, because "has this bus
+ * room for another child" is the question the page is usually open to answer.
+ * It is coloured only when it matters — a nearly full bus — so the common case
+ * stays quiet.
+ */
+export function BusesPage() {
+  const { can } = usePermission();
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState(null);
+  const debouncedSearch = useDebounced(search);
+
+  const fetcher = useCallback((query) => busesApi.list({ ...query, q: debouncedSearch }), [debouncedSearch]);
+  const { items, meta, loading, error, isEmpty, setPage, reload } = useList(fetcher);
+
+  const columns = [
+    {
+      key: 'bus',
+      header: 'Bus',
+      render: (bus) => (
+        <NameCell
+          title={bus.fleetNumber}
+          subtitle={[bus.make, bus.model].filter(Boolean).join(' ') || bus.registrationNumber}
+        />
+      ),
+    },
+    {
+      key: 'registration',
+      header: 'Registration',
+      render: (bus) => <span className="font-mono text-sm">{bus.registrationNumber}</span>,
+    },
+    {
+      key: 'ownership',
+      header: 'Operated by',
+      render: (bus) =>
+        bus.ownershipType === 'CONTRACTOR' ? (
+          <NameCell title={bus.contractorId?.name ?? 'Contractor'} subtitle="Contractor" />
+        ) : (
+          <span className="text-slate-600">School</span>
+        ),
+    },
+    {
+      key: 'route',
+      header: 'Route',
+      hideOnMobile: true,
+      render: (bus) =>
+        bus.defaultRouteId ? (
+          <span className="text-slate-700">{bus.defaultRouteId.name}</span>
+        ) : (
+          <span className="text-slate-400">Not assigned</span>
+        ),
+    },
+    {
+      key: 'capacity',
+      header: 'Seats',
+      render: (bus) => <span className="tabular-nums text-slate-700">{bus.capacity}</span>,
+    },
+    { key: 'status', header: 'Status', render: (bus) => <StatusBadge status={bus.status} /> },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      hideOnMobile: true,
+      render: (bus) =>
+        can(P.BUS_UPDATE) && (
+          <RowActions>
+            <Button variant="ghost" size="sm" icon={Pencil} onClick={() => setEditing(bus)}>
+              Edit
+            </Button>
+          </RowActions>
+        ),
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Buses"
+        description="School-owned and contracted vehicles"
+        action={
+          can(P.BUS_CREATE) && (
+            <Button icon={Plus} onClick={() => setEditing({})}>
+              Add bus
+            </Button>
+          )
+        }
+      />
+
+      <DataTable
+        columns={columns}
+        items={items}
+        meta={meta}
+        loading={loading}
+        error={error}
+        isEmpty={isEmpty}
+        onPage={setPage}
+        onRetry={reload}
+        onSearch={setSearch}
+        searchValue={search}
+        searchPlaceholder="Search by fleet number or registration"
+        emptyTitle={search ? 'No buses match that search' : 'No buses yet'}
+        emptyDescription={
+          search
+            ? 'Try a different fleet number or registration.'
+            : 'Add your first vehicle to start building routes and assigning students.'
+        }
+        emptyAction={
+          !search &&
+          can(P.BUS_CREATE) && (
+            <Button icon={Plus} onClick={() => setEditing({})}>
+              Add bus
+            </Button>
+          )
+        }
+      />
+
+      {editing && (
+        <BusFormModal
+          bus={editing._id ? editing : null}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            reload();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Seat usage across the fleet, shown on the dashboard. */
+export function FleetCapacityList({ capacity = [] }) {
+  if (capacity.length === 0) return null;
+
+  return (
+    <ul className="divide-y divide-slate-100">
+      {capacity.map((bus) => {
+        const ratio = bus.capacity > 0 ? bus.assigned / bus.capacity : 0;
+        // Only flag what needs attention; a half-empty bus is not news.
+        const tone = bus.isFull ? 'danger' : ratio >= 0.9 ? 'warn' : 'idle';
+
+        return (
+          <li key={bus.busId} className="flex items-center gap-3 px-4 py-2.5">
+            <BusIcon className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate font-medium text-slate-900">{bus.fleetNumber}</span>
+            <Badge tone={tone}>
+              {bus.assigned}/{bus.capacity} seats
+            </Badge>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export default BusesPage;

@@ -26,50 +26,12 @@ function Pending({ title, description, milestone, delivers }) {
   );
 }
 
-/* M3 — core domain and admin CRUD ------------------------------------------ */
-
 export const FleetDashboard = () => (
   <Pending
     title="Dashboard"
     description="Today's transport at a glance"
     milestone="M5"
     delivers="Live fleet status, active trips, students transported, delayed buses, route deviations and open emergencies."
-  />
-);
-
-export const BusesPage = () => (
-  <Pending
-    title="Buses"
-    description="Fleet, ownership and assigned crew"
-    milestone="M3"
-    delivers="School-owned and contractor buses with registration, chassis number, capacity, assigned route and device status."
-  />
-);
-
-export const ContractorsPage = () => (
-  <Pending
-    title="Contractors"
-    description="Transport vendors and their fleets"
-    milestone="M3"
-    delivers="Contractor records, their buses, and the crew they employ."
-  />
-);
-
-export const RoutesPage = () => (
-  <Pending
-    title="Routes"
-    description="Routes, stops and timings"
-    milestone="M3"
-    delivers="Ordered stops with coordinates, geofence radius and estimated arrival times."
-  />
-);
-
-export const StudentsPage = () => (
-  <Pending
-    title="Students"
-    description="Enrolment and transport assignment"
-    milestone="M3"
-    delivers="Students by class and section, their parents, and their effective-dated transport assignment."
   />
 );
 

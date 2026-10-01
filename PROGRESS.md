@@ -11,8 +11,8 @@ boundary. See `CLAUDE.md` for the coding contract and `docs/` for domain detail.
 | M0 — Workspace & infrastructure | ✅ Done |
 | M1 — Backend foundation | ✅ Done |
 | M2 — Frontend shell & auth | ✅ Done |
-| M3 — Core domain & admin CRUD | 🟡 Next |
-| M4 — Trips, boarding & reconciliation | ⬜ Not started |
+| M3 — Core domain & admin CRUD | ✅ Done |
+| M4 — Trips, boarding & reconciliation | 🟡 Next |
 | M5 — Realtime GPS & live tracking | ⬜ Not started |
 | M6 — Seed, verify & document | ⬜ Not started |
 
@@ -95,14 +95,43 @@ operator:
 
 ## M3 — Core domain & admin CRUD
 
-- [ ] Contractors, buses, bus devices
-- [ ] Drivers, caretakers, teachers
-- [ ] Classes, sections, students, parents
-- [ ] Routes and route stops (GeoJSON + geofence radius)
-- [ ] Transport assignments with effective-dating
-- [ ] Capacity and assignment-history business rules
-- [ ] Admin UI for all of the above
-- [ ] Docs: `DATABASE.md`, `API.md`
+- [x] Contractors, buses, bus devices
+- [x] Drivers, caretakers, teachers
+- [x] Classes with embedded sections, students
+- [x] Routes and route stops (GeoJSON + geofence radius + drawn path)
+- [x] Transport assignments with effective-dating
+- [x] `TenantRepository` — injects `schoolId` into every query, overwrites any supplied
+- [x] CRUD factory so 11 collections share one audited implementation
+- [x] Business rules: ownership/contractor agreement, capacity, stop sequencing,
+      stop removal blocked while assigned, contractor-scoped fleet access
+- [x] 38 endpoints across fleet, transport and people
+- [x] Admin UI: buses, contractors, routes + stop editor, students + assignment
+- [x] `DataTable` — search, pagination, and stacked cards on phones
+- [x] Playwright driver (`npm run drive`) walking the admin screens
+- [x] Docs: `DATABASE.md`, `API.md`
+
+### Verified in a real browser
+`npm run drive` signs in as the seeded admin and walks every admin screen,
+capturing 10 screenshots. Latest run: all headings render, the bus form shows
+and hides the contractor field with ownership, an empty submit produces three
+validation messages, no console errors, no failed requests, no 5xx, and no
+horizontal scroll at 390px.
+
+### Verified against the running API
+A parent sees only their own child; listing students returns `FORBIDDEN`,
+reading another family's child returns `RELATIONSHIP_REQUIRED`, creating a bus
+returns `FORBIDDEN`. Chassis numbers never appear in list responses. Stop
+insertion shifts later stops down; reordering rewrites the whole sequence; a
+partial reorder is refused.
+
+### Bugs caught
+| Issue | Why it mattered |
+|---|---|
+| `Route.path` repeated the inline-GeoJSON-default trap | Every route insert failed once a 2dsphere index existed. Fixed once, in the shared geo module. |
+| "In force at T" filtered on `status === ACTIVE` | Made every historical date return nothing, defeating effective dating. |
+| Multi-document `create()` in a session needs `ordered: true` | The breakdown transfer failed entirely. |
+| Assignment response returned the pre-write seat count | A UI would have shown a seat that was no longer free. |
+| Tailwind preflight resets `margin` on `<dialog>` | Every modal rendered in the top-left corner instead of centred. Only visible in a browser. |
 
 ## M4 — Trips, boarding & reconciliation
 

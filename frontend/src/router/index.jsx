@@ -31,6 +31,10 @@ import { ProfilePage } from '../modules/auth/ProfilePage.jsx';
 import { NotFoundPage, ForbiddenPage, RouteErrorPage } from '../modules/misc/ErrorPages.jsx';
 import { PERMISSIONS as P } from '../constants/permissions.js';
 import * as Pages from '../modules/dashboard/Placeholders.jsx';
+import { BusesPage } from '../modules/buses/BusesPage.jsx';
+import { ContractorsPage } from '../modules/contractors/ContractorsPage.jsx';
+import { RoutesPage } from '../modules/routes/RoutesPage.jsx';
+import { StudentsPage } from '../modules/students/StudentsPage.jsx';
 
 /** Sidebar definition for the desk portals. Filtered by permission at render. */
 const adminNavigation = [
@@ -92,10 +96,10 @@ export const router = createBrowserRouter([
               { path: 'live', element: gated([P.LIVE_LOCATION_VIEW], <Pages.LiveFleetPage />) },
               { path: 'trips', element: gated([P.TRIP_VIEW], <Pages.TripsPage />) },
               { path: 'safety', element: gated([P.INCIDENT_VIEW, P.EMERGENCY_VIEW], <Pages.SafetyPage />) },
-              { path: 'buses', element: gated([P.BUS_VIEW], <Pages.BusesPage />) },
-              { path: 'contractors', element: gated([P.CONTRACTOR_VIEW], <Pages.ContractorsPage />) },
-              { path: 'routes', element: gated([P.ROUTE_VIEW], <Pages.RoutesPage />) },
-              { path: 'students', element: gated([P.STUDENT_VIEW], <Pages.StudentsPage />) },
+              { path: 'buses', element: gated([P.BUS_VIEW], <BusesPage />) },
+              { path: 'contractors', element: gated([P.CONTRACTOR_VIEW], <ContractorsPage />) },
+              { path: 'routes', element: gated([P.ROUTE_VIEW], <RoutesPage />) },
+              { path: 'students', element: gated([P.STUDENT_VIEW], <StudentsPage />) },
               { path: 'people', element: gated([P.DRIVER_VIEW, P.PARENT_VIEW], <Pages.PeoplePage />) },
               { path: 'platform', element: gated([P.CROSS_TENANT_ACCESS], <Pages.PlatformPage />) },
               { path: 'profile', element: <ProfilePage /> },

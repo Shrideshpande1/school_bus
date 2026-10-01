@@ -51,7 +51,10 @@ export function Modal({ open, onClose, title, description, children, footer, siz
       onClick={handleBackdrop}
       aria-labelledby={title ? 'modal-title' : undefined}
       className={clsx(
-        'w-[calc(100vw-2rem)] rounded-card p-0 shadow-xl backdrop:bg-slate-900/40',
+        // `m-auto` is what centres a native modal dialog. The browser's own
+        // stylesheet sets it, but Tailwind's preflight resets every margin to
+        // zero, which pins the dialog to the top-left corner.
+        'm-auto w-[calc(100vw-2rem)] rounded-card p-0 shadow-xl backdrop:bg-slate-900/40',
         'open:flex open:flex-col max-h-[85vh]',
         sizes[size] ?? sizes.md,
       )}
