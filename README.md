@@ -1,0 +1,121 @@
+# School Bus Management SaaS
+
+A multi-tenant school transport management platform — not a bus-tracking website.
+One deployment serves many schools; each school runs its own fleet (owned or
+contracted), routes, students, crews and parent community in complete isolation
+from every other school.
+
+```
+School → Contractor (optional) → Bus → Device → Trip → Route → Stops
+School → Classes/Sections → Students → Parents
+Student → TransportAssignment → Bus/Route/Stops
+Trip → TripStudents → Boarding / Offboarding / Incident events
+```
+
+## Portals
+
+| Portal | Who | Core job |
+|---|---|---|
+| System Admin | Platform operator | Schools, subscriptions, platform health, logs |
+| School Admin | School staff | Fleet, people, routes, live operations, safety |
+| Contractor | Transport vendor | Only their own buses and crew |
+| Driver | Bus driver | Checklist, start/end trip, navigation, emergency |
+| Caretaker | Bus attendant | Student manifest, boarding/offboarding, incidents |
+| Teacher | Class teacher | Transport status for their own class |
+| Parent | Guardian | Their children, live bus, notifications, history |
+
+No student login.
+
+## Stack
+
+JavaScript everywhere — no TypeScript.
+
+- **Frontend** React 19 · Vite · Tailwind CSS v4 · Redux Toolkit · React Router
+- **Backend** Node.js 22 · Express · Mongoose
+- **Realtime** Socket.IO over scoped rooms
+- **Live state** Redis (current GPS) — MongoDB stores sampled history only
+- **Jobs** BullMQ
+- **Maps** Google Maps Platform, with a Leaflet/OpenStreetMap fallback when no key is set
+- **Auth** Email/password (scrypt) + Google Identity Services, short-lived JWT with a
+  rotating refresh cookie
+
+## Getting started
+
+Requires Node.js 22+ and Docker.
+
+```bash
+# 1. Infrastructure — MongoDB (replica set) + Redis + mongo-express
+docker compose up -d
+
+# 2. Backend
+cd backend
+cp .env.example .env
+npm install
+npm run seed      # demo school, contractors, buses, routes, students, parents
+npm run dev       # http://localhost:5000
+
+# 3. Frontend (new terminal)
+cd frontend
+cp .env.example .env
+npm install
+npm run dev       # http://localhost:5173
+```
+
+| Service | URL |
+|---|---|
+| Frontend | http://localhost:5173 |
+| API | http://localhost:5000/api/v1 |
+| Health / readiness | http://localhost:5000/health · `/ready` |
+| mongo-express | http://localhost:8081 |
+
+Google login and Google Maps are optional. Leave `GOOGLE_CLIENT_ID` and
+`VITE_GOOGLE_MAPS_API_KEY` unset and the app runs fully — the Google button hides
+itself and maps render on OpenStreetMap tiles.
+
+## Repository layout
+
+```
+.
+├── CLAUDE.md      coding contract — read this first
+├── AGENTS.md      agent operating rules
+├── PROGRESS.md    milestone tracker
+├── docs/          architecture, database, RBAC, API, realtime, security, workflows
+├── backend/       Express API, Socket.IO, BullMQ workers
+├── frontend/      React SPA (admin, crew, parent portals)
+└── docker-compose.yml
+```
+
+`school-bus-management-ai-context/` is the original, untouched specification pack.
+The working copies in `docs/` are the ones kept current as the product evolves.
+
+## Documentation
+
+Start with [CLAUDE.md](CLAUDE.md), then the doc relevant to your task:
+
+| Doc | Covers |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System shape, tenancy, services |
+| [docs/DATABASE.md](docs/DATABASE.md) | Collections, relationships, indexes |
+| [docs/RBAC.md](docs/RBAC.md) | Roles and the permission matrix |
+| [docs/API.md](docs/API.md) | Conventions and endpoints |
+| [docs/REALTIME.md](docs/REALTIME.md) | GPS pipeline, sockets, geofencing |
+| [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | Boarding, breakdown, emergency, reconciliation |
+| [docs/SECURITY.md](docs/SECURITY.md) | Auth, authorization, privacy, logging |
+| [docs/ERROR_LOGGING.md](docs/ERROR_LOGGING.md) | Error, audit and security logs |
+| [docs/TESTING.md](docs/TESTING.md) | Test strategy |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Environments, config, monitoring |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture decision records |
+
+## Safety-critical rules
+
+These are not style preferences. They are why the product exists.
+
+- Every school-owned record carries `schoolId`, derived from the authenticated
+  principal — **never** from the client.
+- A bus is a domain resource, not a login account. Crews and devices change; the
+  vehicle identity does not.
+- Boarding and offboarding are immutable events, never booleans.
+- A trip cannot complete silently while a student is still marked ONBOARD.
+- Temporary bus reassignment never overwrites a student's permanent assignment.
+- Parents see their own children's bus. Nothing else.
+- No secret, token, OTP or sensitive child data ever reaches a log.

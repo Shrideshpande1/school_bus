@@ -1,0 +1,121 @@
+/**
+ * Authentication.
+ *
+ * Establishes *who* is making the request. It does not decide what they may do —
+ * that is `authorize()` — and it does not decide which school's data they see —
+ * that is `resolveTenant()`. Keeping the three separate is what makes each one
+ * small enough to audit.
+ *
+ * The user is loaded from the database on every request rather than trusted from
+ * the token. A deactivated account or a revoked session then stops working
+ * immediately, instead of lingering until the access token expires.
+ */
+import { User } from '../models/User.js';
+import { verifyAccessToken, bearerToken } from '../services/tokenService.js';
+import { securityEvent } from '../services/auditService.js';
+import { AppError, authRequired } from '../errors/AppError.js';
+import { ERROR_CODES } from '../constants/errorCodes.js';
+import { SECURITY_EVENT, USER_STATUS } from '../constants/domain.js';
+import { permissionsForRole } from '../constants/roles.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+
+/**
+ * Effective permissions: the role's set, plus per-user grants, minus per-user
+ * denials. Denials win, so revoking a capability from one person cannot be
+ * undone by a grant elsewhere.
+ */
+export function effectivePermissions(user) {
+  const denied = new Set(user.deniedPermissions ?? []);
+  const granted = new Set([...permissionsForRole(user.role), ...(user.extraPermissions ?? [])]);
+  for (const p of denied) granted.delete(p);
+  return granted;
+}
+
+/** Shapes the authenticated principal attached to the request. */
+const toPrincipal = (user, claims) => ({
+  id: String(user._id),
+  publicId: user.publicId,
+  email: user.email,
+  fullName: user.fullName,
+  role: user.role,
+  schoolId: user.schoolId ? String(user.schoolId) : null,
+  contractorId: user.contractorId ? String(user.contractorId) : null,
+  staffId: user.staffId ? String(user.staffId) : null,
+  childStudentIds: (user.childStudentIds ?? []).map(String),
+  permissions: effectivePermissions(user),
+  sessionId: claims.sess ?? null,
+  status: user.status,
+});
+
+export const authenticate = asyncHandler(async (req, _res, next) => {
+  const token = bearerToken(req);
+  if (!token) throw authRequired();
+
+  let claims;
+  try {
+    claims = verifyAccessToken(token);
+  } catch (err) {
+    // Expiry is routine; a malformed or forged token is not.
+    if (err.code === ERROR_CODES.TOKEN_INVALID) {
+      securityEvent({ event: SECURITY_EVENT.INVALID_TOKEN, req, detail: { reason: err.message } });
+    }
+    throw err;
+  }
+
+  const user = await User.findById(claims.sub);
+  if (!user) {
+    securityEvent({ event: SECURITY_EVENT.INVALID_TOKEN, req, detail: { reason: 'user not found' } });
+    throw new AppError(ERROR_CODES.TOKEN_INVALID, 'Invalid authentication token.');
+  }
+
+  if (user.status !== USER_STATUS.ACTIVE) {
+    throw new AppError(ERROR_CODES.ACCOUNT_INACTIVE, 'This account is not active.');
+  }
+  if (user.isLocked) {
+    throw new AppError(ERROR_CODES.ACCOUNT_LOCKED, 'This account is temporarily locked.');
+  }
+
+  /**
+   * Password changes and "log out everywhere" bump `tokensValidFrom`, which
+   * invalidates access tokens already in flight. Without this, a stolen token
+   * would keep working for its full lifetime after the user reacted to the theft.
+   */
+  // `ims` is millisecond-precise; `iat` is the second-granularity fallback.
+  const issuedAtMs = claims.ims ?? claims.iat * 1000;
+  if (user.tokensValidFrom && issuedAtMs < user.tokensValidFrom.getTime()) {
+    throw new AppError(ERROR_CODES.SESSION_REVOKED, 'Your session is no longer valid.');
+  }
+
+  /**
+   * The role in the token must still match the account. A promotion or demotion
+   * between issue and use means the token describes a user who no longer exists
+   * in that form.
+   */
+  if (claims.role !== user.role) {
+    throw new AppError(ERROR_CODES.SESSION_REVOKED, 'Your access level has changed. Please sign in again.');
+  }
+
+  req.user = toPrincipal(user, claims);
+  req.userDoc = user;
+  req.log = req.log?.child({ userId: req.user.id, role: req.user.role });
+
+  next();
+});
+
+/**
+ * Attaches the principal when a valid token is present, and continues
+ * unauthenticated otherwise — including when the token is expired or forged.
+ *
+ * Swallowing the failure is the point. This runs ahead of the rate limiter so
+ * limits can be keyed per user rather than per shared school-office IP, and it
+ * must not reject anything on its own: a client holding a stale access token has
+ * to be able to reach `/auth/refresh` and `/auth/login` to recover. Routes that
+ * require a session use `authenticate`, which reports the real reason.
+ */
+export const optionalAuthenticate = (req, res, next) => {
+  if (!bearerToken(req)) return next();
+  // Swallow the outcome either way: success attaches req.user, failure is ignored.
+  return authenticate(req, res, () => next());
+};
+
+export default authenticate;

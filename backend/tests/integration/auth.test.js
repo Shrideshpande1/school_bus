@@ -1,0 +1,373 @@
+/**
+ * Authentication behaviour.
+ *
+ * These are the tests that would catch a regression in the things that actually
+ * protect accounts: rotation, reuse detection, lockout, enumeration resistance
+ * and revocation.
+ */
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { api, base, login, authed, cookieHeader, refreshCookieFrom } from '../helpers/api.js';
+import {
+  connectTestDb,
+  closeTestDb,
+  resetDb,
+  seedTwoSchools,
+  TEST_PASSWORD,
+  models,
+} from '../helpers/fixtures.js';
+import { SECURITY_EVENT, AUDIT_ACTION } from '../../src/constants/domain.js';
+import { env } from '../../src/config/env.js';
+
+let fx;
+
+beforeAll(connectTestDb);
+afterAll(closeTestDb);
+
+beforeEach(async () => {
+  await resetDb();
+  fx = await seedTwoSchools();
+});
+
+describe('POST /auth/login', () => {
+  it('signs in with correct credentials and returns an access token', async () => {
+    const { res, accessToken, user } = await login('admin@alpha.test');
+
+    expect(res.status).toBe(200);
+    expect(accessToken).toBeTruthy();
+    expect(user.email).toBe('admin@alpha.test');
+    expect(user.role).toBe('SCHOOL_ADMIN');
+    expect(user.school.name).toBe('Alpha Public School');
+  });
+
+  it('never returns a password hash or token in the user object', async () => {
+    const { res } = await login('admin@alpha.test');
+    const serialized = JSON.stringify(res.body.data.user);
+
+    expect(serialized).not.toMatch(/passwordHash/i);
+    expect(serialized).not.toMatch(/scrypt\$/);
+    expect(serialized).not.toMatch(/googleSub/i);
+  });
+
+  it('puts the refresh token in an httpOnly cookie, not the response body', async () => {
+    const { res } = await login('admin@alpha.test');
+    const cookie = res.headers['set-cookie'].find((c) => c.startsWith(`${env.cookie.name}=`));
+
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/SameSite/i);
+    // The body must not carry it: that is the whole reason for the cookie.
+    expect(res.body.data.refreshToken).toBeUndefined();
+  });
+
+  it('rejects a wrong password', async () => {
+    const res = await api()
+      .post(`${base}/auth/login`)
+      .send({ email: 'admin@alpha.test', password: 'definitely-not-it' });
+
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('INVALID_CREDENTIALS');
+  });
+
+  /**
+   * Enumeration resistance: a login form must not be usable to discover which
+   * parents are registered at a school.
+   */
+  it('gives an identical response for an unknown account and a wrong password', async () => {
+    const unknown = await api()
+      .post(`${base}/auth/login`)
+      .send({ email: 'nobody@alpha.test', password: TEST_PASSWORD });
+
+    const wrongPassword = await api()
+      .post(`${base}/auth/login`)
+      .send({ email: 'admin@alpha.test', password: 'wrong-password-here' });
+
+    expect(unknown.status).toBe(wrongPassword.status);
+    expect(unknown.body.error.code).toBe(wrongPassword.body.error.code);
+    expect(unknown.body.error.message).toBe(wrongPassword.body.error.message);
+  });
+
+  it('records a security event for a failed login', async () => {
+    await api()
+      .post(`${base}/auth/login`)
+      .send({ email: 'admin@alpha.test', password: 'wrong-password-here' });
+
+    const events = await models.SecurityLog.find({ event: SECURITY_EVENT.LOGIN_FAILED });
+    expect(events).toHaveLength(1);
+    expect(events[0].identifier).toBe('admin@alpha.test');
+  });
+
+  it('never writes the submitted password into the security log', async () => {
+    const secret = 'super-secret-attempt-9999';
+    await api().post(`${base}/auth/login`).send({ email: 'admin@alpha.test', password: secret });
+
+    const events = await models.SecurityLog.find({});
+    expect(JSON.stringify(events)).not.toContain(secret);
+  });
+
+  it('locks the account after the configured number of failures', async () => {
+    for (let i = 0; i < env.LOGIN_MAX_ATTEMPTS; i += 1) {
+      await api()
+        .post(`${base}/auth/login`)
+        .send({ email: 'admin@alpha.test', password: `wrong-${i}` });
+    }
+
+    // Even the correct password is refused once locked.
+    const res = await api()
+      .post(`${base}/auth/login`)
+      .send({ email: 'admin@alpha.test', password: TEST_PASSWORD });
+
+    expect(res.status).toBe(423);
+    expect(res.body.error.code).toBe('ACCOUNT_LOCKED');
+  });
+
+  it('writes an audit record for a successful sign-in', async () => {
+    await login('admin@alpha.test');
+    const entries = await models.AuditLog.find({ action: AUDIT_ACTION.USER_LOGIN });
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0].actor.role).toBe('SCHOOL_ADMIN');
+    expect(String(entries[0].schoolId)).toBe(String(fx.schoolA._id));
+  });
+
+  it('refuses a user whose school has been suspended', async () => {
+    await models.School.updateOne({ _id: fx.schoolA._id }, { $set: { status: 'SUSPENDED' } });
+
+    const res = await api()
+      .post(`${base}/auth/login`)
+      .send({ email: 'admin@alpha.test', password: TEST_PASSWORD });
+
+    expect(res.status).toBe(402);
+    expect(res.body.error.code).toBe('SUBSCRIPTION_INACTIVE');
+  });
+
+  it('asks which school when one address is registered at two of them', async () => {
+    // The same person as a parent at Alpha and a teacher at Beta.
+    await models.User.create({
+      schoolId: fx.schoolB._id,
+      role: 'TEACHER',
+      email: 'parent@alpha.test',
+      firstName: 'Shared',
+      lastName: 'Address',
+    });
+
+    const res = await api()
+      .post(`${base}/auth/login`)
+      .send({ email: 'parent@alpha.test', password: TEST_PASSWORD });
+
+    expect(res.status).toBe(422);
+    expect(res.body.error.details.requiresSchoolSelection).toBe(true);
+  });
+
+  it('resolves the ambiguity when a school slug is supplied', async () => {
+    await models.User.create({
+      schoolId: fx.schoolB._id,
+      role: 'TEACHER',
+      email: 'parent@alpha.test',
+      firstName: 'Shared',
+      lastName: 'Address',
+    });
+
+    const { res, user } = await login('parent@alpha.test', TEST_PASSWORD, { schoolSlug: 'alpha-school' });
+
+    expect(res.status).toBe(200);
+    expect(user.role).toBe('PARENT');
+  });
+});
+
+describe('POST /auth/refresh', () => {
+  it('exchanges a refresh cookie for a new access token', async () => {
+    const { refreshToken } = await login('admin@alpha.test');
+
+    const res = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader(refreshToken))
+      .send({});
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.accessToken).toBeTruthy();
+  });
+
+  it('rotates the refresh token on every use', async () => {
+    const { refreshToken: first } = await login('admin@alpha.test');
+
+    const res = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader(first))
+      .send({});
+
+    expect(refreshCookieFrom(res)).not.toBe(first);
+  });
+
+  it('refuses a refresh token that was already used', async () => {
+    const { refreshToken: first } = await login('admin@alpha.test');
+    await api().post(`${base}/auth/refresh`).set('Cookie', cookieHeader(first)).send({});
+
+    const replay = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader(first))
+      .send({});
+
+    expect(replay.status).toBe(401);
+    expect(replay.body.error.code).toBe('SESSION_REVOKED');
+  });
+
+  /**
+   * The important half of reuse detection: replaying an old token must not only
+   * fail, it must invalidate the token the legitimate device is now holding —
+   * because we cannot tell which of the two is the thief.
+   */
+  it('revokes the entire family when a used token is replayed', async () => {
+    const { refreshToken: first } = await login('admin@alpha.test');
+
+    const rotated = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader(first))
+      .send({});
+    const second = refreshCookieFrom(rotated);
+
+    // An attacker replays the stolen first token.
+    await api().post(`${base}/auth/refresh`).set('Cookie', cookieHeader(first)).send({});
+
+    // The legitimate device's current token is now dead too.
+    const victim = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader(second))
+      .send({});
+
+    expect(victim.status).toBe(401);
+
+    const events = await models.SecurityLog.find({ event: SECURITY_EVENT.REFRESH_REUSE_DETECTED });
+    expect(events).toHaveLength(1);
+    expect(events[0].severity).toBe('CRITICAL');
+  });
+
+  it('rejects an unknown refresh token', async () => {
+    const res = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader('a'.repeat(43)))
+      .send({});
+
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('TOKEN_INVALID');
+  });
+});
+
+describe('Session revocation', () => {
+  it('ends the session on logout', async () => {
+    const { refreshToken } = await login('admin@alpha.test');
+
+    await api().post(`${base}/auth/logout`).set('Cookie', cookieHeader(refreshToken)).send({});
+
+    const res = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader(refreshToken))
+      .send({});
+
+    expect(res.status).toBe(401);
+  });
+
+  /**
+   * "Log out everywhere" has to kill access tokens already in flight, not just
+   * refresh tokens — otherwise a stolen access token keeps working for its full
+   * lifetime after the user reacted to the theft.
+   */
+  it('invalidates existing access tokens on logout-all', async () => {
+    const { accessToken } = await login('admin@alpha.test');
+
+    const before = await authed(accessToken).get('/auth/me');
+    expect(before.status).toBe(200);
+
+    await authed(accessToken).post('/auth/logout-all').send({});
+
+    const after = await authed(accessToken).get('/auth/me');
+    expect(after.status).toBe(401);
+    expect(after.body.error.code).toBe('SESSION_REVOKED');
+  });
+
+  it('lists active devices and can revoke one', async () => {
+    const first = await login('admin@alpha.test', TEST_PASSWORD, { deviceLabel: 'Office desktop' });
+    await login('admin@alpha.test', TEST_PASSWORD, { deviceLabel: 'Caretaker phone' });
+
+    const list = await authed(first.accessToken).get('/auth/sessions');
+    expect(list.status).toBe(200);
+    expect(list.body.data).toHaveLength(2);
+    expect(list.body.data.filter((s) => s.current)).toHaveLength(1);
+
+    const other = list.body.data.find((s) => !s.current);
+    const revoked = await authed(first.accessToken).delete(`/auth/sessions/${other.id}`);
+    expect(revoked.status).toBe(200);
+
+    const after = await authed(first.accessToken).get('/auth/sessions');
+    expect(after.body.data).toHaveLength(1);
+  });
+});
+
+describe('Password change', () => {
+  it('changes the password and signs every session out', async () => {
+    const { accessToken } = await login('admin@alpha.test');
+
+    const res = await authed(accessToken).post('/auth/change-password').send({
+      currentPassword: TEST_PASSWORD,
+      newPassword: 'A-Brand-New-Passphrase-2026',
+      confirmPassword: 'A-Brand-New-Passphrase-2026',
+    });
+    expect(res.status).toBe(200);
+
+    // The old access token is dead.
+    expect((await authed(accessToken).get('/auth/me')).status).toBe(401);
+
+    // The old password no longer works, the new one does.
+    expect((await login('admin@alpha.test', TEST_PASSWORD)).res.status).toBe(401);
+    expect((await login('admin@alpha.test', 'A-Brand-New-Passphrase-2026')).res.status).toBe(200);
+  });
+
+  it('refuses a wrong current password', async () => {
+    const { accessToken } = await login('admin@alpha.test');
+
+    const res = await authed(accessToken).post('/auth/change-password').send({
+      currentPassword: 'not-the-current-one',
+      newPassword: 'A-Brand-New-Passphrase-2026',
+      confirmPassword: 'A-Brand-New-Passphrase-2026',
+    });
+
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects a weak or common new password', async () => {
+    const { accessToken } = await login('admin@alpha.test');
+
+    const short = await authed(accessToken).post('/auth/change-password').send({
+      currentPassword: TEST_PASSWORD,
+      newPassword: 'short',
+      confirmPassword: 'short',
+    });
+    expect(short.status).toBe(422);
+
+    const common = await authed(accessToken).post('/auth/change-password').send({
+      currentPassword: TEST_PASSWORD,
+      newPassword: 'password123456',
+      confirmPassword: 'password123456',
+    });
+    expect(common.status).toBe(422);
+  });
+});
+
+describe('GET /auth/config', () => {
+  it('reports Google as disabled when no client id is configured', async () => {
+    const res = await api().get(`${base}/auth/config`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.googleEnabled).toBe(false);
+    expect(res.body.data.googleClientId).toBeNull();
+  });
+});
+
+describe('POST /auth/google', () => {
+  it('reports that Google sign-in is unavailable rather than failing obscurely', async () => {
+    const res = await api()
+      .post(`${base}/auth/google`)
+      .send({ credential: 'x'.repeat(40) });
+
+    expect(res.status).toBe(501);
+    expect(res.body.error.code).toBe('GOOGLE_AUTH_UNAVAILABLE');
+  });
+});

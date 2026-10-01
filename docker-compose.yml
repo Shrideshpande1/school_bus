@@ -1,0 +1,70 @@
+# Local development infrastructure for the School Bus Management SaaS.
+#
+#   docker compose up -d
+#
+# MongoDB runs as a single-node replica set (rs0) because the application relies on
+# multi-document transactions for boarding events and end-of-trip reconciliation.
+# The replica set is initiated automatically by the healthcheck below.
+#
+# Nothing here is production configuration: ports bind to 127.0.0.1 only and
+# authentication is disabled for local convenience. See docs/DEPLOYMENT.md.
+
+services:
+  mongo:
+    image: mongo:7
+    container_name: schoolbus-mongo
+    restart: unless-stopped
+    command: ["--replSet", "rs0", "--bind_ip_all", "--port", "27017"]
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+      - mongo-config:/data/configdb
+    healthcheck:
+      # Idempotent: initiates the replica set on first boot, reports ok afterwards.
+      test: >
+        mongosh --quiet --eval "
+          try { rs.status().ok }
+          catch (e) {
+            rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }).ok
+          }
+        "
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 15s
+
+  redis:
+    image: redis:7-alpine
+    container_name: schoolbus-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  mongo-express:
+    image: mongo-express:1.0.2
+    container_name: schoolbus-mongo-express
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://mongo:27017/?replicaSet=rs0&directConnection=true
+      ME_CONFIG_BASICAUTH: "false"
+      ME_CONFIG_MONGODB_ENABLE_ADMIN: "true"
+
+volumes:
+  mongo-data:
+  mongo-config:
+  redis-data:
