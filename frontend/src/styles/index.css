@@ -1,0 +1,88 @@
+@import 'tailwindcss';
+
+/**
+ * Design tokens.
+ *
+ * Tailwind v4 takes its theme from CSS, so this file is the design system.
+ *
+ * Two constraints shaped the palette. First, status colour has to be legible on
+ * a phone screen in daylight, held by a caretaker on a moving bus. Second,
+ * status must never be carried by hue alone — the UI pairs every colour with a
+ * label or an icon, because a parent checking whether their child boarded cannot
+ * be asked to distinguish amber from green.
+ */
+@theme {
+  /* Brand */
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #2563eb;
+  --color-brand-700: #1d4ed8;
+  --color-brand-800: #1e40af;
+  --color-brand-900: #1e3a8a;
+
+  /* Operational status. Named for meaning, not hue, so a rename is a design
+     decision rather than a find-and-replace. */
+  --color-status-ok: #16a34a;        /* on route, on time, boarded */
+  --color-status-ok-bg: #f0fdf4;
+  --color-status-warn: #d97706;      /* delayed, approaching, stale GPS */
+  --color-status-warn-bg: #fffbeb;
+  --color-status-danger: #dc2626;    /* breakdown, deviation, emergency */
+  --color-status-danger-bg: #fef2f2;
+  --color-status-idle: #64748b;      /* scheduled, completed, offline */
+  --color-status-idle-bg: #f8fafc;
+
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, monospace;
+
+  --radius-card: 0.75rem;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    /* Stops the layout shifting sideways when a long list gains a scrollbar. */
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased;
+    font-family: var(--font-sans);
+    /* Respects the notch and home indicator on the crew's phones. */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  /**
+   * A visible focus ring on every interactive element. Required by
+   * docs/CODING_STANDARDS.md, and the thing most often lost when a designer
+   * removes outlines for looks.
+   */
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-600;
+  }
+
+  /* Safety-critical actions must stay obvious; honour the user's setting. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /** Skip link for keyboard users, visible only when focused. */
+  .skip-link {
+    @apply sr-only;
+  }
+  .skip-link:focus {
+    @apply not-sr-only fixed top-2 left-2 z-50 rounded-md bg-brand-700 px-4 py-2 text-white;
+  }
+}

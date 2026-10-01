@@ -1,0 +1,20 @@
+/**
+ * UI kit barrel.
+ *
+ * Feature modules import from here, never from the individual files, so a
+ * component can be reorganised without touching every screen that uses it.
+ */
+export { Button, IconButton } from './Button.jsx';
+export { Field, Input, Select, Textarea, Checkbox } from './Field.jsx';
+export {
+  Spinner,
+  LoadingState,
+  EmptyState,
+  Alert,
+  ErrorState,
+  Badge,
+  StatusBadge,
+  STATUS_MAP,
+} from './Feedback.jsx';
+export { Card, CardHeader, CardBody, CardFooter, StatCard, DescriptionItem, PageHeader } from './Card.jsx';
+export { Modal, ConfirmDialog } from './Modal.jsx';

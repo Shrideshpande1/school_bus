@@ -1,0 +1,22 @@
+{
+  "name": "school-bus-management",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-tenant school transport management SaaS",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check:constants": "node scripts/check-constants.mjs",
+    "lint": "npm --prefix backend run lint && npm --prefix frontend run lint",
+    "test": "npm --prefix backend run test && npm --prefix frontend run test",
+    "verify": "npm run check:constants && npm run lint && npm run test",
+    "dev:api": "npm --prefix backend run dev",
+    "dev:web": "npm --prefix frontend run dev",
+    "seed": "npm --prefix backend run seed",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "infra:reset": "docker compose down -v && docker compose up -d"
+  }
+}

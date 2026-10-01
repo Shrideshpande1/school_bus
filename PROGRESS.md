@@ -10,8 +10,8 @@ boundary. See `CLAUDE.md` for the coding contract and `docs/` for domain detail.
 |---|---|
 | M0 — Workspace & infrastructure | ✅ Done |
 | M1 — Backend foundation | ✅ Done |
-| M2 — Frontend shell & auth | 🟡 In progress |
-| M3 — Core domain & admin CRUD | ⬜ Not started |
+| M2 — Frontend shell & auth | ✅ Done |
+| M3 — Core domain & admin CRUD | 🟡 Next |
 | M4 — Trips, boarding & reconciliation | ⬜ Not started |
 | M5 — Realtime GPS & live tracking | ⬜ Not started |
 | M6 — Seed, verify & document | ⬜ Not started |
@@ -61,13 +61,37 @@ Legend: ⬜ not started · 🟡 in progress · ✅ done
 
 ## M2 — Frontend shell & auth
 
-- [ ] Vite + React + Tailwind v4 scaffold
-- [ ] `components/ui` kit
-- [ ] Layouts: Admin, Crew, Parent, Public
-- [ ] Router with `ProtectedRoute` / `RequirePermission`
-- [ ] Axios client with single-flight silent refresh
-- [ ] Login (email/password + optional Google), profile, sessions, 403/404
-- [ ] Role-aware post-login redirect
+- [x] Vite 6 + React 19 + Tailwind v4 scaffold
+- [x] Design tokens as CSS theme; status colour always paired with a label
+- [x] `components/ui` kit — Button (incl. 56px crew size), Field/Input/Select,
+      Card/StatCard, Modal/ConfirmDialog on native `<dialog>`, Alert, Badge,
+      StatusBadge, EmptyState, LoadingState, ErrorState, ToastRegion
+- [x] Three layouts: desk portal (sidebar), crew (bottom tabs, always-visible SOS),
+      parent (mobile-first)
+- [x] Router with `RequireAuth`, `RequireGuest`, `RequirePermission`, role landing
+- [x] Axios client with single-flight silent refresh and normalized errors
+- [x] `authSlice` + `usePermission`; access token held in memory, never in storage
+- [x] Login (email/password + optional Google via GIS), profile, device list,
+      change password, 403/404/route-error pages
+- [x] Demo seeder — XYZ Public School and one account per role
+- [x] `scripts/check-constants.mjs` fails CI if backend and frontend vocabularies drift
+- [x] Tests: 12 passing, covering single-flight refresh and error normalization
+
+### Verified end to end
+Signed in through the Vite proxy as caretaker, driver, parent and platform
+operator:
+- Refresh token arrives httpOnly, scoped to `/api/v1/auth`, absent from the body.
+- Caretaker holds `student.board`; **driver does not** — the safety separation.
+- Parent holds exactly six family-scoped permissions.
+- Refresh rotates; replaying the retired token revokes the whole family.
+- A school user naming another school gets `TENANT_MISMATCH` + a HIGH security log.
+- A platform operator naming a school gets it, logged as authorized.
+
+### Bugs caught
+| Issue | Why it mattered |
+|---|---|
+| `/auth/me` returned a null tenant and school | The header would have rendered without a school name, and the UI had no tenant to operate in. `resolveTenant` was never mounted on the route. |
+| `optionalAuthenticate` rejected expired tokens | It runs before the rate limiter, so a stale token would have blocked the very `/auth/refresh` call needed to recover. |
 
 ## M3 — Core domain & admin CRUD
 

@@ -11,6 +11,7 @@
  * to requests from JS, so it is returned in the body and kept in memory.
  */
 import * as authService from '../services/authService.js';
+import { School } from '../models/School.js';
 import { env } from '../config/env.js';
 import { ok, created } from '../utils/response.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -67,14 +68,25 @@ export const logoutAll = asyncHandler(async (req, res) => {
   return ok(res, { ok: true });
 });
 
-export const me = asyncHandler((req, res) =>
-  ok(res, {
-    user: authService.publicUser(req.userDoc, req.schoolDoc),
-    // The UI renders from these; the server never trusts them back.
+/**
+ * The signed-in principal, their effective permissions and the resolved tenant.
+ *
+ * The frontend calls this immediately after sign-in and after every session
+ * restore, and renders its navigation from the permissions — so this is the one
+ * place the UI learns what it may show. The server still checks every
+ * permission on every request (ADR-009).
+ */
+export const me = asyncHandler(async (req, res) => {
+  // Loaded here rather than carried on the token: a school renamed or suspended
+  // mid-session should be reflected on the next request, not the next sign-in.
+  const school = req.user.schoolId ? await School.findById(req.user.schoolId) : null;
+
+  return ok(res, {
+    user: authService.publicUser(req.userDoc, school),
     permissions: [...req.user.permissions],
     tenant: req.tenant ?? null,
-  }),
-);
+  });
+});
 
 export const listSessions = asyncHandler(async (req, res) =>
   ok(res, await authService.listSessions(req.user.id, req.user.sessionId)),

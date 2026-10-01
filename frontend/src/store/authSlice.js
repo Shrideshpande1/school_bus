@@ -1,0 +1,185 @@
+/**
+ * Authentication state.
+ *
+ * Holds the signed-in user, their effective permissions and the session status.
+ * The access token is deliberately *not* here: Redux state is inspectable from
+ * the console and serialisable into dev tools, and this token can see children's
+ * live locations. It lives in a module variable in `api/client.js`.
+ *
+ * Permissions are mirrored here only so the UI can decide what to render. The
+ * server never trusts them back — hiding a button is not authorization (ADR-009).
+ */
+import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
+import { api, setAccessToken, clearAccessToken, unwrap, normalizeError } from '../api/client.js';
+
+const initialState = {
+  user: null,
+  permissions: [],
+  tenant: null,
+  /** 'unknown' until the first session probe resolves — see `restoreSession`. */
+  status: 'unknown',
+  error: null,
+  /** Server-reported auth capabilities, e.g. whether to show the Google button. */
+  config: { googleEnabled: false, googleClientId: null, passwordMinLength: 12 },
+};
+
+/* -------------------------------------------------------------------------- */
+/* Thunks                                                                     */
+/* -------------------------------------------------------------------------- */
+
+export const fetchAuthConfig = createAsyncThunk('auth/config', async (_arg, { rejectWithValue }) => {
+  try {
+    return unwrap(await api.get('/auth/config'));
+  } catch (err) {
+    // The login screen must still render if this fails; fall back to defaults.
+    return rejectWithValue(normalizeError(err));
+  }
+});
+
+/**
+ * Restore a session on page load.
+ *
+ * The access token is in memory, so a refresh of the browser loses it. The
+ * refresh cookie survives, so we exchange it for a new access token before
+ * deciding whether to show the login screen. Without this, every reload would
+ * sign the user out.
+ */
+export const restoreSession = createAsyncThunk('auth/restore', async (_arg, { rejectWithValue }) => {
+  try {
+    const data = unwrap(await api.post('/auth/refresh', {}));
+    setAccessToken(data.accessToken);
+
+    const me = unwrap(await api.get('/auth/me'));
+    return { user: me.user, permissions: me.permissions, tenant: me.tenant };
+  } catch (err) {
+    clearAccessToken();
+    // Not an error worth showing: "no session" is the normal first-visit case.
+    return rejectWithValue(normalizeError(err));
+  }
+});
+
+export const login = createAsyncThunk('auth/login', async (credentials, { rejectWithValue }) => {
+  try {
+    const data = unwrap(await api.post('/auth/login', credentials));
+    setAccessToken(data.accessToken);
+
+    const me = unwrap(await api.get('/auth/me'));
+    return { user: me.user, permissions: me.permissions, tenant: me.tenant };
+  } catch (err) {
+    return rejectWithValue(normalizeError(err));
+  }
+});
+
+export const loginWithGoogle = createAsyncThunk(
+  'auth/google',
+  async (payload, { rejectWithValue }) => {
+    try {
+      const data = unwrap(await api.post('/auth/google', payload));
+      setAccessToken(data.accessToken);
+
+      const me = unwrap(await api.get('/auth/me'));
+      return { user: me.user, permissions: me.permissions, tenant: me.tenant };
+    } catch (err) {
+      return rejectWithValue(normalizeError(err));
+    }
+  },
+);
+
+export const logout = createAsyncThunk('auth/logout', async () => {
+  try {
+    await api.post('/auth/logout', {});
+  } catch {
+    // Signing out locally must succeed even if the server call does not.
+  }
+  clearAccessToken();
+});
+
+/* -------------------------------------------------------------------------- */
+/* Slice                                                                      */
+/* -------------------------------------------------------------------------- */
+
+const authenticated = (state, { payload }) => {
+  state.user = payload.user;
+  state.permissions = payload.permissions ?? [];
+  state.tenant = payload.tenant ?? null;
+  state.status = 'authenticated';
+  state.error = null;
+};
+
+const unauthenticated = (state) => {
+  state.user = null;
+  state.permissions = [];
+  state.tenant = null;
+  state.status = 'unauthenticated';
+};
+
+const authSlice = createSlice({
+  name: 'auth',
+  initialState,
+  reducers: {
+    /** Called by the API client when a refresh fails mid-session. */
+    sessionExpired(state, action) {
+      unauthenticated(state);
+      state.error =
+        action.payload === 'SESSION_REVOKED'
+          ? { code: action.payload, message: 'Your session was ended. Please sign in again.' }
+          : null;
+    },
+    clearError(state) {
+      state.error = null;
+    },
+  },
+  extraReducers: (builder) => {
+    builder
+      .addCase(fetchAuthConfig.fulfilled, (state, { payload }) => {
+        state.config = { ...state.config, ...payload };
+      })
+
+      .addCase(restoreSession.pending, (state) => {
+        state.status = 'restoring';
+      })
+      .addCase(restoreSession.fulfilled, authenticated)
+      .addCase(restoreSession.rejected, unauthenticated)
+
+      .addCase(login.pending, (state) => {
+        state.status = 'signing-in';
+        state.error = null;
+      })
+      .addCase(login.fulfilled, authenticated)
+      .addCase(login.rejected, (state, { payload }) => {
+        unauthenticated(state);
+        state.error = payload ?? { message: 'Sign-in failed.' };
+      })
+
+      .addCase(loginWithGoogle.pending, (state) => {
+        state.status = 'signing-in';
+        state.error = null;
+      })
+      .addCase(loginWithGoogle.fulfilled, authenticated)
+      .addCase(loginWithGoogle.rejected, (state, { payload }) => {
+        unauthenticated(state);
+        state.error = payload ?? { message: 'Google sign-in failed.' };
+      })
+
+      .addCase(logout.fulfilled, (state) => {
+        unauthenticated(state);
+        state.error = null;
+      });
+  },
+});
+
+export const { sessionExpired, clearError } = authSlice.actions;
+
+/* Selectors ----------------------------------------------------------------- */
+
+export const selectUser = (state) => state.auth.user;
+export const selectAuthStatus = (state) => state.auth.status;
+export const selectAuthError = (state) => state.auth.error;
+export const selectAuthConfig = (state) => state.auth.config;
+export const selectPermissions = (state) => state.auth.permissions;
+export const selectIsAuthenticated = (state) => state.auth.status === 'authenticated';
+/** True while the first session probe is still running — render a splash, not a login form. */
+export const selectIsResolvingSession = (state) =>
+  state.auth.status === 'unknown' || state.auth.status === 'restoring';
+
+export default authSlice.reducer;

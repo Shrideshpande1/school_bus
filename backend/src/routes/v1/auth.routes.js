@@ -8,6 +8,7 @@ import { Router } from 'express';
 import * as authController from '../../controllers/authController.js';
 import { validate } from '../../middleware/validate.js';
 import { authenticate } from '../../middleware/authenticate.js';
+import { resolveTenant } from '../../middleware/resolveTenant.js';
 import { authLimiter } from '../../middleware/rateLimit.js';
 import {
   loginSchema,
@@ -39,7 +40,9 @@ router.post('/logout', validate({ body: logoutSchema }), authController.logout);
 
 router.use(authenticate);
 
-router.get('/me', authController.me);
+// `resolveTenant` so the response carries the tenant the UI should operate in.
+// For a SYSTEM_ADMIN that is null until they name a school with x-school-id.
+router.get('/me', resolveTenant, authController.me);
 router.post('/logout-all', authController.logoutAll);
 router.get('/sessions', authController.listSessions);
 router.delete('/sessions/:sessionId', validate({ params: sessionIdParam }), authController.revokeSession);
