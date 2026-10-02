@@ -46,6 +46,7 @@ const RoutesPage = lazy(() => import('../modules/routes/RoutesPage.jsx'));
 const StudentsPage = lazy(() => import('../modules/students/StudentsPage.jsx'));
 const LiveFleetPage = lazy(() => import('../modules/tracking/LiveFleetPage.jsx'));
 const SafetyPage = lazy(() => import('../modules/safety/SafetyPage.jsx'));
+const OperationsDashboard = lazy(() => import('../modules/dashboard/OperationsDashboard.jsx'));
 const CrewTripPage = lazy(() => import('../modules/crew/CrewTripPage.jsx'));
 const CrewManifestPage = lazy(() => import('../modules/crew/CrewManifestPage.jsx'));
 const CrewChecklistPage = lazy(() => import('../modules/crew/CrewChecklistPage.jsx'));
@@ -126,7 +127,7 @@ export const router = createBrowserRouter([
           {
             element: <AppLayout navigation={adminNavigation} title="Transport" />,
             children: [
-              { path: 'dashboard', element: screen(pending('FleetDashboard')) },
+              { path: 'dashboard', element: screen(<OperationsDashboard />) },
               { path: 'live', element: gated([P.LIVE_LOCATION_VIEW], <LiveFleetPage />) },
               { path: 'trips', element: gated([P.TRIP_VIEW], pending('TripsPage')) },
               { path: 'safety', element: gated([P.INCIDENT_VIEW, P.EMERGENCY_VIEW], <SafetyPage />) },

@@ -26,15 +26,6 @@ function Pending({ title, description, milestone, delivers }) {
   );
 }
 
-export const FleetDashboard = () => (
-  <Pending
-    title="Dashboard"
-    description="Today's transport at a glance"
-    milestone="M5"
-    delivers="Live fleet status, active trips, students transported, delayed buses, route deviations and open emergencies."
-  />
-);
-
 export const PeoplePage = () => (
   <Pending
     title="People"

@@ -61,7 +61,33 @@ async function main() {
     if (res.status() >= 500) problems.push(`HTTP ${res.status()}: ${res.url()}`);
   });
 
-  const shot = async (name) => {
+  /**
+   * Screenshot, once the page has actually rendered something.
+   *
+   * Screens are lazy-loaded, so a shot taken the instant a URL changes catches
+   * an empty document. A driver that photographs blank pages and reports
+   * success is worse than no driver — it masks exactly the failure it exists to
+   * catch, which is how a blank dashboard passed a green run.
+   */
+  const shot = async (name, { expectContent = true } = {}) => {
+    if (expectContent) {
+      /*
+       * Waits for the *screen*, not the shell. Checking total body text passes
+       * on the sidebar alone, which is how a dashboard stuck on its loading
+       * spinner photographed as a success.
+       */
+      await page
+        .waitForFunction(
+          () => {
+            const main = document.querySelector('#main') ?? document.body;
+            const stillLoading = /Loading/i.test(main.innerText ?? '');
+            return Boolean(main.querySelector('h1')) && !stillLoading;
+          },
+          { timeout: 15_000 },
+        )
+        .catch(() => problems.push(`${name}: the screen did not finish rendering`));
+    }
+
     await page.screenshot({ path: resolve(outDir, `${name}.png`), fullPage: true });
     steps.push(name);
     log(`  captured ${name}.png`);
