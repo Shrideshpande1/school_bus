@@ -57,28 +57,6 @@ export const TripsPage = () => (
 
 /* M5 — realtime ------------------------------------------------------------ */
 
-export const SafetyPage = () => (
-  <Pending
-    title="Safety"
-    description="Emergencies, deviations and incidents"
-    milestone="M5"
-    delivers="Open emergencies, route deviations awaiting a reason, offline devices and unresolved incidents."
-  />
-);
-
-/* Crew --------------------------------------------------------------------- */
-
-export const CrewEmergencyPage = () => (
-  <Pending
-    title="Emergency"
-    description="Raise an alert"
-    milestone="M5"
-    delivers="One-tap emergency with type, automatic location capture and immediate notification to the school."
-  />
-);
-
-/* Parent ------------------------------------------------------------------- */
-
 export const PlatformPage = () => (
   <Pending
     title="Platform"

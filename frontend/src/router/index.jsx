@@ -45,9 +45,11 @@ const ContractorsPage = lazy(() => import('../modules/contractors/ContractorsPag
 const RoutesPage = lazy(() => import('../modules/routes/RoutesPage.jsx'));
 const StudentsPage = lazy(() => import('../modules/students/StudentsPage.jsx'));
 const LiveFleetPage = lazy(() => import('../modules/tracking/LiveFleetPage.jsx'));
+const SafetyPage = lazy(() => import('../modules/safety/SafetyPage.jsx'));
 const CrewTripPage = lazy(() => import('../modules/crew/CrewTripPage.jsx'));
 const CrewManifestPage = lazy(() => import('../modules/crew/CrewManifestPage.jsx'));
 const CrewChecklistPage = lazy(() => import('../modules/crew/CrewChecklistPage.jsx'));
+const CrewEmergencyPage = lazy(() => import('../modules/crew/CrewEmergencyPage.jsx'));
 const FamilyPage = lazy(() => import('../modules/parent/FamilyPage.jsx'));
 const FamilyTrackPage = lazy(() => import('../modules/parent/FamilyTrackPage.jsx'));
 const NotificationsPage = lazy(() => import('../modules/parent/NotificationsPage.jsx'));
@@ -127,7 +129,7 @@ export const router = createBrowserRouter([
               { path: 'dashboard', element: screen(pending('FleetDashboard')) },
               { path: 'live', element: gated([P.LIVE_LOCATION_VIEW], <LiveFleetPage />) },
               { path: 'trips', element: gated([P.TRIP_VIEW], pending('TripsPage')) },
-              { path: 'safety', element: gated([P.INCIDENT_VIEW, P.EMERGENCY_VIEW], pending('SafetyPage')) },
+              { path: 'safety', element: gated([P.INCIDENT_VIEW, P.EMERGENCY_VIEW], <SafetyPage />) },
               { path: 'buses', element: gated([P.BUS_VIEW], <BusesPage />) },
               { path: 'contractors', element: gated([P.CONTRACTOR_VIEW], <ContractorsPage />) },
               { path: 'routes', element: gated([P.ROUTE_VIEW], <RoutesPage />) },
@@ -146,7 +148,7 @@ export const router = createBrowserRouter([
               { index: true, element: gated([P.TRIP_VIEW], <CrewTripPage />) },
               { path: 'manifest', element: gated([P.MANIFEST_VIEW], <CrewManifestPage />) },
               { path: 'checklist', element: gated([P.CHECKLIST_SUBMIT], <CrewChecklistPage />) },
-              { path: 'emergency', element: gated([P.EMERGENCY_CREATE], pending('CrewEmergencyPage')) },
+              { path: 'emergency', element: gated([P.EMERGENCY_CREATE], <CrewEmergencyPage />) },
             ],
           },
 

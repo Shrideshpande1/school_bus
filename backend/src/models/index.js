@@ -43,3 +43,4 @@ export { AttendanceEvent } from './AttendanceEvent.js';
 export { Notification } from './Notification.js';
 export { LocationHistory } from './LocationHistory.js';
 export { RouteDeviationEvent } from './RouteDeviationEvent.js';
+export { EmergencyEvent } from './EmergencyEvent.js';
