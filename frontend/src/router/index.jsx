@@ -50,6 +50,7 @@ const CrewManifestPage = lazy(() => import('../modules/crew/CrewManifestPage.jsx
 const CrewChecklistPage = lazy(() => import('../modules/crew/CrewChecklistPage.jsx'));
 const FamilyPage = lazy(() => import('../modules/parent/FamilyPage.jsx'));
 const FamilyTrackPage = lazy(() => import('../modules/parent/FamilyTrackPage.jsx'));
+const NotificationsPage = lazy(() => import('../modules/parent/NotificationsPage.jsx'));
 
 /** Sidebar definition for the desk portals. Filtered by permission at render. */
 const adminNavigation = [
@@ -156,7 +157,7 @@ export const router = createBrowserRouter([
             children: [
               { index: true, element: gated([P.CHILD_VIEW], <FamilyPage />) },
               { path: 'track', element: gated([P.LIVE_LOCATION_VIEW], <FamilyTrackPage />) },
-              { path: 'notifications', element: gated([P.NOTIFICATION_VIEW], pending('FamilyNotificationsPage')) },
+              { path: 'notifications', element: gated([P.NOTIFICATION_VIEW], <NotificationsPage />) },
               // The same profile screen inside the parent shell: the admin
               // layout would show a sidebar filtered down to nothing.
               { path: 'account', element: screen(<ProfilePage />) },

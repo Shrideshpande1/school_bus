@@ -40,5 +40,6 @@ export { Counter } from './Counter.js';
 export { Trip } from './Trip.js';
 export { TripStudent } from './TripStudent.js';
 export { AttendanceEvent } from './AttendanceEvent.js';
+export { Notification } from './Notification.js';
 export { LocationHistory } from './LocationHistory.js';
 export { RouteDeviationEvent } from './RouteDeviationEvent.js';

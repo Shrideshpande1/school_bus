@@ -20,7 +20,9 @@ import mongoose from 'mongoose';
 import { AttendanceEvent } from '../models/AttendanceEvent.js';
 import { TripStudent } from '../models/TripStudent.js';
 import { Trip } from '../models/Trip.js';
+import { RouteStop } from '../models/RouteStop.js';
 import { recordAudit } from './auditService.js';
+import { notify } from './notificationService.js';
 import {
   AppError,
   notFound,
@@ -33,6 +35,7 @@ import {
   ATTENDANCE_EVENT,
   MANIFEST_STATUS,
   AUDIT_ACTION,
+  NOTIFICATION_EVENT,
   isTripActive,
 } from '../constants/domain.js';
 import { supportsTransactions } from '../config/db.js';
@@ -107,8 +110,13 @@ async function record(ctx, params, { req } = {}) {
   return inTransaction(async (session) => {
     const trip = await Trip.findOne({ _id: tripId, schoolId: ctx.schoolId })
       .select('status busId publicId tripType')
+      .populate('busId', 'fleetNumber')
       .session(session)
       .lean();
+
+    // `busId` is populated for the message; everything below wants the id.
+    const busFleetNumber = trip?.busId?.fleetNumber ?? null;
+    if (trip?.busId?._id) trip.busId = trip.busId._id;
 
     if (!trip) throw notFound('Trip');
 
@@ -149,13 +157,20 @@ async function record(ctx, params, { req } = {}) {
 
     assertTransitionAllowed(manifestRow.status, eventType);
 
+    const eventStopId = stopId ?? defaultStopFor(eventType, manifestRow);
+
+    const stop = eventStopId
+      ? await RouteStop.findById(eventStopId).select('name').session(session).lean()
+      : null;
+    const stopName = stop?.name ?? null;
+
     const eventDoc = {
       schoolId: ctx.schoolId,
       tripId: trip._id,
       studentId,
       busId: trip.busId,
       eventType,
-      stopId: stopId ?? defaultStopFor(eventType, manifestRow),
+      stopId: eventStopId,
       // Never trust the device clock alone; both times are kept.
       occurredAt: occurredAt ? new Date(occurredAt) : new Date(),
       recordedAt: new Date(),
@@ -210,6 +225,27 @@ async function record(ctx, params, { req } = {}) {
       session,
     });
 
+    /*
+     * docs/WORKFLOWS.md §1: the boarding event is saved and the notification is
+     * *queued*. Queued, not sent — a caretaker tapping a name on a moving bus
+     * must get their confirmation in milliseconds, not after a push service has
+     * been contacted for each of a child's guardians.
+     *
+     * Only this child's guardians are told. Telling the bus would tell one
+     * family where another family's child is.
+     */
+    notify({
+      event: notificationEventFor(eventType),
+      schoolId: ctx.schoolId,
+      studentId: String(studentId),
+      studentName: manifestRow.studentName,
+      tripId: String(trip._id),
+      busId: String(trip.busId),
+      busFleetNumber: busFleetNumber ?? undefined,
+      stopName: stopName ?? undefined,
+      occurredAt: eventDoc.occurredAt,
+    });
+
     return { event: event.toObject(), duplicate: false };
   });
 }
@@ -253,6 +289,13 @@ function assertTransitionAllowed(current, eventType) {
 /** Boarding happens at the pickup stop, dropping off at the drop stop. */
 const defaultStopFor = (eventType, manifestRow) =>
   eventType === ATTENDANCE_EVENT.ONBOARD ? manifestRow.pickupStopId : manifestRow.dropStopId;
+
+const notificationEventFor = (eventType) =>
+  ({
+    [ATTENDANCE_EVENT.ONBOARD]: NOTIFICATION_EVENT.STUDENT_BOARDED,
+    [ATTENDANCE_EVENT.OFFBOARD]: NOTIFICATION_EVENT.STUDENT_OFFBOARDED,
+    [ATTENDANCE_EVENT.ABSENT]: NOTIFICATION_EVENT.STUDENT_ABSENT,
+  })[eventType];
 
 const auditActionFor = (eventType) =>
   ({

@@ -11,6 +11,7 @@ import transportRoutes from './transport.routes.js';
 import peopleRoutes from './people.routes.js';
 import tripRoutes from './trips.routes.js';
 import trackingRoutes from './tracking.routes.js';
+import notificationRoutes from './notifications.routes.js';
 import { env } from '../../config/env.js';
 
 const router = Router();
@@ -41,9 +42,10 @@ router.use(transportRoutes); // /routes /stops /transport-assignments
 router.use(peopleRoutes); //    /students /drivers /caretakers /teachers /classes
 router.use(tripRoutes); //      /trips + attendance
 router.use(trackingRoutes); //  /tracking
+router.use(notificationRoutes); // /notifications
 
 // Mounted in later milestones:
-//   /incidents /emergencies /notifications
+//   /incidents /emergencies /announcements /complaints
 //   /schools /users /audit-logs /error-logs
 
 export default router;

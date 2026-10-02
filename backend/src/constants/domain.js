@@ -250,6 +250,62 @@ export const DEVICE_STATUS = Object.freeze({
   REVOKED: 'REVOKED',
 });
 
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+/**
+ * What a notification is *about*.
+ *
+ * Categorised so a school can turn off the chatty ones without losing the ones
+ * that matter. A parent who mutes stop-approach notices must still be told
+ * their child boarded.
+ */
+export const NOTIFICATION_EVENT = Object.freeze({
+  STUDENT_BOARDED: 'STUDENT_BOARDED',
+  STUDENT_OFFBOARDED: 'STUDENT_OFFBOARDED',
+  STUDENT_ABSENT: 'STUDENT_ABSENT',
+  BUS_APPROACHING_STOP: 'BUS_APPROACHING_STOP',
+  TRIP_STARTED: 'TRIP_STARTED',
+  TRIP_COMPLETED: 'TRIP_COMPLETED',
+  TRIP_DELAYED: 'TRIP_DELAYED',
+  ROUTE_DEVIATION: 'ROUTE_DEVIATION',
+  BUS_BREAKDOWN: 'BUS_BREAKDOWN',
+  REPLACEMENT_BUS: 'REPLACEMENT_BUS',
+  EMERGENCY_RAISED: 'EMERGENCY_RAISED',
+  RECONCILIATION_ALERT: 'RECONCILIATION_ALERT',
+  GPS_SIGNAL_LOST: 'GPS_SIGNAL_LOST',
+  ANNOUNCEMENT: 'ANNOUNCEMENT',
+});
+
+export const NOTIFICATION_CATEGORY = Object.freeze({
+  TRANSPORT: 'TRANSPORT',
+  SAFETY: 'SAFETY',
+  SCHOOL: 'SCHOOL',
+  ACCOUNT: 'ACCOUNT',
+});
+
+/**
+ * How urgently it should be surfaced.
+ *
+ * CRITICAL is reserved for things a person must act on now — an emergency, a
+ * child unaccounted for at the end of a trip. If everything is critical then
+ * nothing is, so the list is deliberately short.
+ */
+export const NOTIFICATION_PRIORITY = Object.freeze({
+  LOW: 'LOW',
+  NORMAL: 'NORMAL',
+  HIGH: 'HIGH',
+  CRITICAL: 'CRITICAL',
+});
+
+export const NOTIFICATION_CHANNEL = Object.freeze({
+  IN_APP: 'IN_APP',
+  PUSH: 'PUSH',
+  EMAIL: 'EMAIL',
+  SMS: 'SMS',
+});
+
 /** Audit actions. Extend deliberately: these are the operational record. */
 export const AUDIT_ACTION = Object.freeze({
   USER_LOGIN: 'USER_LOGIN',

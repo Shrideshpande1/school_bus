@@ -79,17 +79,6 @@ export const CrewEmergencyPage = () => (
 
 /* Parent ------------------------------------------------------------------- */
 
-export const FamilyNotificationsPage = () => (
-  <Pending
-    title="Updates"
-    description="Boarding, arrival and school notices"
-    milestone="M5"
-    delivers="Boarding and drop-off confirmations, delays, deviations and school announcements."
-  />
-);
-
-/* Platform ----------------------------------------------------------------- */
-
 export const PlatformPage = () => (
   <Pending
     title="Platform"

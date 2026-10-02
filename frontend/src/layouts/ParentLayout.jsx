@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { Bell, Bus, LogOut, User as UserIcon, Users } from 'lucide-react';
 
 import { useAuth } from '../hooks/useAuth.js';
+import { useLiveNotifications } from '../hooks/useLiveNotifications.js';
 import { logout } from '../store/authSlice.js';
 import { IconButton } from '../components/ui/index.js';
 import { ToastRegion } from '../components/layout/ToastRegion.jsx';
@@ -25,6 +26,13 @@ const TABS = [
 export function ParentLayout() {
   const dispatch = useDispatch();
   const { user } = useAuth();
+
+  /*
+   * The badge lives on the layout rather than the Updates screen, so a parent
+   * on the tracking map still sees that something arrived. That is the whole
+   * point of a badge.
+   */
+  const { unread } = useLiveNotifications();
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
@@ -59,7 +67,17 @@ export function ParentLayout() {
                   )
                 }
               >
-                <tab.icon className="size-5" aria-hidden="true" />
+                <span className="relative">
+                  <tab.icon className="size-5" aria-hidden="true" />
+                  {tab.to === '/family/notifications' && unread > 0 && (
+                    <span
+                      className="absolute -right-2 -top-1 min-w-4 rounded-full bg-status-danger px-1 text-[10px] font-semibold leading-4 text-white tabular-nums"
+                      aria-label={`${unread} unread`}
+                    >
+                      {unread > 9 ? '9+' : unread}
+                    </span>
+                  )}
+                </span>
                 {tab.label}
               </NavLink>
             </li>

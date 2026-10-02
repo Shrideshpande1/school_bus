@@ -12,6 +12,8 @@ import { logger } from './src/config/logger.js';
 import { connectDatabase, disconnectDatabase, supportsTransactions } from './src/config/db.js';
 import { connectRedis, disconnectRedis } from './src/config/redis.js';
 import { createSocketServer, closeSocketServer } from './src/sockets/index.js';
+import { startWorkers, stopWorkers } from './src/jobs/index.js';
+import { scheduleGpsWatch, closeQueues } from './src/queues/index.js';
 import './src/models/index.js';
 
 const log = logger.child({ module: 'server' });
@@ -38,6 +40,17 @@ async function start() {
   // Shares the HTTP server, so one port serves the API and the socket upgrade.
   createSocketServer(server);
 
+  /*
+   * Workers run in-process in development for convenience. That is fine at one
+   * school and wrong at a hundred — a notification fan-out competing with
+   * request handling for the event loop is exactly what `npm run worker` and
+   * docs/DEPLOYMENT.md exist to avoid.
+   */
+  if (!env.isProduction) {
+    startWorkers();
+    await scheduleGpsWatch();
+  }
+
   server.listen(env.PORT, () => {
     log.info(
       { port: env.PORT, env: env.NODE_ENV, googleAuth: env.googleEnabled },
@@ -58,6 +71,8 @@ async function start() {
     server.close(async () => {
       // Sockets first: an open websocket keeps the server from closing.
       await closeSocketServer();
+      await stopWorkers();
+      await closeQueues();
       await disconnectDatabase();
       await disconnectRedis();
       log.info('Shutdown complete');
