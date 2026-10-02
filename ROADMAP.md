@@ -19,19 +19,57 @@ IDs are stable. `BUGS.md` rows and commit messages cite them.
 
 ## Where things stand
 
-| Role | ✅ | 🟡 | ⬜ | ⛔ |
+| Area | ✅ done | 🟡 partial | ⬜ pending | ⛔ deferred |
 |---|---|---|---|---|
 | System Admin | 5 | 2 | 8 | 2 |
-| School Admin | 9 | 4 | 7 | 2 |
+| School Admin | 11 | 5 | 5 | 2 |
 | Transport Manager | 5 | 1 | 2 | — |
 | Contractor | — | 4 | 1 | 1 |
-| Driver | 4 | 2 | 1 | — |
-| Caretaker | 4 | 2 | 2 | — |
+| Driver | 5 | 1 | 1 | — |
+| Caretaker | 5 | 1 | 2 | — |
 | Teacher | 3 | — | 1 | — |
 | Parent | 4 | 2 | 3 | 1 |
+| Platform and infrastructure | 11 | 1 | 2 | 2 |
+| **Total** | **49** | **17** | **25** | **8** |
 
-Milestones M0–M8 are delivered and recorded in `PROGRESS.md`. M9–M14 are planned; each
-row below carries the milestone that closes it.
+Milestones M0–M9.2 are delivered and recorded in `PROGRESS.md`. Each row below carries
+the milestone that will close it.
+
+**The counts above are generated from the rows, not typed.** `npm run check:roadmap`
+recounts them and fails if they disagree — they were wrong once, by hand, which is why.
+
+## What is actually left
+
+In plain terms, so the status does not have to be read off coloured marks.
+
+**Four defects, all the same shape — an API that works with no screen in front of it.**
+These block real use today and are the next thing to do:
+
+| | Blocked capability | Rows |
+|---|---|---|
+| 1 | A school admin cannot **create a trip** from the UI | `SC-11` · `B-03` |
+| 2 | Devices cannot be **registered or revoked** | `SC-12` · `B-04` |
+| 3 | Route deviations cannot be **seen or resolved** | `SC-16`, `CA-07` · `B-02` |
+| 4 | A school has **no settings screen** | `SC-13`, `SA-03` · `B-05` |
+
+**Five milestones of new work**, in the order planned:
+
+| | Delivers | Rows |
+|---|---|---|
+| M10 | Error grouping, client-error capture, a triage screen | `SA-07` |
+| M11 | Plans, trials, entitlements, invoices, billing | `SA-08`–`SA-11`, `SA-15`, `SC-19` |
+| M12 | Analytics and charts — **needs three data fixes first**: `Trip.delayMinutes` is declared and never written, `Bus.capacity` is not historical, `TripStudent` has no `serviceDate` | `SA-12`, `SC-18`, `CO-05` |
+| M13 | Announcements and bulk import | `SA-13`, `SA-14`, `SC-17`, `SC-20`, `TE-04`, `PA-08` |
+| M14 | Installable PWA, web push, crew navigation | `PL-10`, `PL-11`, `PA-07`, `DR-07`, `CA-05` |
+
+**Not scheduled, and not forgotten** — real gaps with no milestone yet: vehicle incidents
+(`SC-15`, half of Workflow §3), complaints (`SC-21`, Workflow §8), the contractor portal
+(`CO-01`–`CO-06`), document upload (`SC-22`), caretaker-to-parent contact (`CA-08`), and
+a parent screen for transport history and stops (`PA-05`, `PA-06`).
+
+**Deferred by an explicit decision**, not oversight: the payment gateway (`SA-16`),
+infinite scroll (`PL-16`), QR/OTP pickup (`SC-23`), SMS and WhatsApp (`PA-10`), the
+marketing site (`PL-12`), and support/ticketing (`SA-17`).
 
 ---
 
@@ -46,7 +84,7 @@ Error/security/audit logs · System settings · Support*
 | SA-02 | List schools with usage counts | ✅ | `GET /platform/schools` · M7 |
 | SA-03 | Edit a school's profile, settings and features | 🟡 | `PATCH /platform/schools/:schoolId` exists; `SchoolFormModal` has **no controls for `settings` or `features`**, so twelve fields are unreachable · M11 |
 | SA-04 | Suspend / reinstate a school, with a reason | ✅ | `PATCH /platform/schools/:schoolId/status` · M7 |
-| SA-05 | Act inside any tenant, audited | ✅ | `x-school-id` + `SchoolSwitcher` · every use writes a `CROSS_TENANT_ATTEMPT` row · M7 |
+| SA-05 | Act inside any tenant, audited | ✅ | `x-school-id` + `SchoolSwitcher` · every use writes a `CROSS_TENANT_ATTEMPT` row · M7. Self-heals when the stored school is gone (`B-15`) |
 | SA-06 | Platform summary counts | ✅ | `GET /platform/summary` · M7 |
 | SA-07 | Read error, security and audit logs | 🟡 | All three exist. **Every 4xx is dropped** by `errorLogService.shouldPersist`, so the errors users actually hit are invisible; no grouping, so one bad deploy buries everything; frontend crashes are never captured at all · M10 |
 | SA-08 | **Subscription plans** | ⬜ | No model, route or screen. `subscription.view`/`subscription.manage` exist and enforce nothing · M11 |
@@ -110,7 +148,7 @@ No section in `PRODUCT.md` — scope is defined by its permission bundle in
 | TM-05 | Emergencies | ✅ | M6 |
 | TM-06 | People — read and update, no account creation | 🟡 | Correct by design; worth confirming the UI hides the create actions · M9 |
 | TM-07 | Reports | ⬜ | Holds `reports.view`, which enforces nothing · M12 |
-| TM-08 | Incidents and deviations | ⬜ | Holds all four `incident.*` and `route_deviation.view/resolve`; none is enforced anywhere · see SC-15, SC-16 |
+| TM-08 | Incidents and deviations | ⬜ | Holds all four `incident.*` and `route_deviation.view/resolve`; none is enforced anywhere · deviations next (`B-02`), incidents not scheduled (`SC-15`) |
 
 ---
 
@@ -121,10 +159,10 @@ Limited operational reporting*
 
 | # | Capability | Status | Where / why |
 |---|---|---|---|
-| CO-01 | See only their own buses | 🟡 | **Enforced server-side** by `contractorScope()` in `busService` and `requireOwnContractor` — correct and tested. Reached through the shared admin screen; there is no contractor portal |
-| CO-02 | Own drivers and caretakers | 🟡 | Holds create/update; served by the shared People screen with **no contractor-scoped filter** in `people.routes.js` |
-| CO-03 | Assigned routes and trips | 🟡 | Shared screens, no contractor-specific view |
-| CO-04 | Vehicle documents | 🟡 | See SC-22 |
+| CO-01 | See only their own buses | 🟡 | **Enforced server-side** by `contractorScope()` in `busService` and `requireOwnContractor` — correct and tested. Reached through the shared admin screen; there is no contractor portal · not scheduled |
+| CO-02 | Own drivers and caretakers | 🟡 | Holds create/update; served by the shared People screen with **no contractor-scoped filter** in `people.routes.js` · not scheduled |
+| CO-03 | Assigned routes and trips | 🟡 | Shared screens, no contractor-specific view · not scheduled, with the rest of the contractor portal |
+| CO-04 | Vehicle documents | 🟡 | See `SC-22` — not scheduled |
 | CO-05 | Limited operational reporting | ⬜ | Does not hold `reports.view`, and no reports surface exists · M12 at the earliest |
 | CO-06 | Self-service portal | ⛔ | On the deferred list. `School.features.contractorPortal` exists and gates nothing |
 
@@ -142,7 +180,7 @@ Emergency*
 | DR-03 | Start and end a trip | ✅ | M4 |
 | DR-04 | Emergency SOS, always visible | ✅ | `CrewEmergencyPage` + `CrewLayout` · M6 |
 | DR-05 | Deliberately **cannot** record attendance | ✅ | Holds `trip.start`, not `student.board`. Tested · M4 |
-| DR-06 | Report a vehicle issue | 🟡 | Only as a trip-state change to `BREAKDOWN`. No incident record is created · see SC-15 |
+| DR-06 | Report a vehicle issue | 🟡 | Only as a trip-state change to `BREAKDOWN`. No incident record is created · see `SC-15`, not scheduled |
 | DR-07 | Navigation | ⬜ | No map in `modules/crew/` — `MapView` is used only by the fleet and parent screens · M14 |
 
 ---
@@ -205,12 +243,15 @@ Announcements · Complaints · Contact · Transport history*
 | PL-01 | Multi-tenancy by `schoolId`, derived from the principal | ✅ | Three layers: middleware, repository, relationship guards · M1 |
 | PL-02 | Permission-based RBAC, 80 permissions, no role checks at call sites | ✅ | M1 |
 | PL-03 | Rotating refresh tokens with reuse detection | ✅ | M1 |
-| PL-04 | Audit, security and error logs | 🟡 | See SA-07 |
+| PL-04 | Audit, security and error logs | 🟡 | See `SA-07` · M10 |
 | PL-05 | Live GPS in Redis, sampled history in Mongo | ✅ | M5 |
 | PL-06 | Route-deviation detection behind three gates | ✅ | Detection only; see SC-16 for the handling |
 | PL-07 | Stale-GPS escalation | ✅ | 30s / 2min / 5min, one notice per level · M5 |
 | PL-08 | Notification fan-out on a queue | ✅ | M6 |
 | PL-13 | Shared design language, light and dark | ✅ | Follows `soft-tracker`'s `UI_GUIDELINES.md` · `docs/UI.md` records the three departures · M9.1 |
+| PL-14 | Right-side drawers for forms and detail panels | ✅ | `components/ui/Drawer.jsx` · ten forms migrated; confirmations stay modal · M9.2 |
+| PL-15 | Table search, sorting, refresh, tooltips | ✅ | Three-state server-side sorting against the repositories' allowlist · M9.2 |
+| PL-16 | Infinite scroll on tables | ⛔ | Deferred by decision — the look is adopted, the mechanism is not. `docs/UI.md` |
 | PL-09 | Eight Playwright browser drivers | ✅ | M6–M9, including `drive:journey`, which builds a school from nothing and writes a defect list rather than stopping at the first failure |
 | PL-10 | **Installable PWA + offline shell** | ⬜ | `frontend/public/` holds one file. The outbox protects writes, not the app shell · M14 |
 | PL-11 | **Web push** | ⬜ | No `web-push`, no VAPID keys, no subscription model · M14 |

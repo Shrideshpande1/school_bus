@@ -9,9 +9,10 @@
   },
   "scripts": {
     "check:constants": "node scripts/check-constants.mjs",
+    "check:roadmap": "node scripts/check-roadmap.mjs",
     "lint": "npm --prefix backend run lint && npm --prefix frontend run lint",
     "test": "npm --prefix backend run test && npm --prefix frontend run test",
-    "verify": "npm run check:constants && npm run lint && npm run test",
+    "verify": "npm run check:constants && npm run check:roadmap && npm run lint && npm run test",
     "dev:api": "npm --prefix backend run dev",
     "dev:web": "npm --prefix frontend run dev",
     "seed": "npm --prefix backend run seed",

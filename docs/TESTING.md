@@ -3,7 +3,7 @@
 330 tests as of M9: 308 backend, 22 frontend, plus eight browser drivers.
 
 ```bash
-npm run verify              # constants, lint, both suites
+npm run verify              # constants, roadmap, lint, both suites
 
 # The drivers need the stack up, seeded, and both dev servers running.
 npm run drive               # the core admin screens

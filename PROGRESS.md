@@ -24,6 +24,7 @@ walk the live application in a real browser. `npm run verify` for the suites;
 | M8 — Onboarding: schools and accounts | ✅ Done |
 | M9 — Audit: the roadmap, the bug list, and the teacher | ✅ Done |
 | M9.1 — Restyle to the shared design language | ✅ Done |
+| M9.2 — Drawers, table controls, density | ✅ Done |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done
 
@@ -504,6 +505,56 @@ office reads these lists by page.
 `npm run drive:theme` — the toggle applies, sets `color-scheme`, survives a reload, and
 **all ten desk screens clear WCAG AA in dark mode**. `drive`, `drive:admin`, `drive:crew`
 and `drive:journey` all still pass, the last with the same four findings and no new ones.
+
+---
+
+## M9.2 — Drawers, table controls and density
+
+Four things, from the reference and from what was visibly wrong on screen.
+
+- [x] **The dark dropdown was a real bug.** A `<select>` draws its own popup and the
+      browser paints option rows from the *select's* background — transparent here,
+      because the notched shell owns the fill. Light mode falls back to white; dark mode
+      came out dark-on-dark and unreadable. `color-scheme` does not fix it once a page
+      sets its own background, so the colours are stated in `index.css`
+- [x] **Density** — `space-y-6` on a `py-6` shell left visible gaps against the new
+      compact scale. Now `space-y-4` / `py-4`, matching the reference's `gap-4`, with the
+      content width at its 1400px
+- [x] **The Trips filter row** was the last bare input with a label beside it; it now uses
+      the same notched fields as every form, plus a refresh button
+- [x] **Drawers** — ten forms and detail panels slide in from the right, leaving the list
+      behind them visible. Confirmations and the one-time password handover stay modals
+- [x] **Tables** — three-state sorting, a refresh control, and a `title` on every
+      truncated cell
+- [x] `npm run check:roadmap`, and the roadmap's own summary corrected
+- [x] Docs: `docs/UI.md`
+
+### Why the drawer is not a `<dialog>`
+The modals use the native element and get focus trapping, inertness and Escape for free.
+But `<dialog>` centres itself in the top layer and cannot be slid in from an edge without
+fighting the browser's own positioning. So the three things it was providing are
+implemented deliberately: Escape bound on the document so it works before anything inside
+is focused, focus moved in on open and **returned on close** — without the second half,
+closing drops a keyboard user at the top of the page — and a *counted* scroll lock,
+because drawers stack and the last to unmount must not unlock the page while another is
+still open.
+
+### Sorting is server-side
+The repositories allowlist which fields may be sorted: an unchecked `sort` lets a caller
+order by a field they cannot read and infer its values from the ordering. So a column
+opts in with `sortKey`, the table reports intent rather than reordering rows it holds,
+and `aria-sort` announces the direction — which an arrow glyph alone does not.
+
+Verified round-tripping: three clicks send `sort=fleetNumber`, then `-fleetNumber`, then
+nothing, and the first row follows.
+
+### Bugs caught
+| Issue | Why it mattered |
+|---|---|
+| `ROADMAP.md`'s summary disagreed with its own rows | It claimed nine done for the school admin where the rows said eleven. Written by hand, never recounted — and nobody recounts ninety rows to check a header. A status document that can disagree with itself is worse than none, because it is the file you resume from. `npm run check:roadmap` now regenerates the count and fails on any drift. |
+| Seven open rows named no plan | They pointed at other rows instead of saying when they close. The same check now requires every open row to name a milestone, a bug id, or "not scheduled". |
+| Two commits shipped without touching `ROADMAP.md` | `05da863` and `4edbe8d`. The check would not have caught that on its own, which is why the roadmap now also carries a plain-English "what is actually left" section rather than only coloured marks. |
+| Every driver looked for `dialog[open]` | Ten forms became drawers, which are portals rather than native dialogs. The drivers failed immediately, which is the behaviour you want — they now match either. |
 
 ---
 
