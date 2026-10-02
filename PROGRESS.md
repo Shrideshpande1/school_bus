@@ -3,8 +3,12 @@
 Living tracker for the School Bus Management SaaS build. Updated at every milestone
 boundary. See `CLAUDE.md` for the coding contract and `docs/` for domain detail.
 
-**Current scope:** vertical slice from authentication through live GPS tracking
-(context-pack Phases 1–4). Deferred work is listed at the bottom.
+**Scope delivered:** the vertical slice from authentication through live GPS
+tracking (context-pack Phases 1–4), complete and verified in a browser.
+Deferred work is listed at the bottom.
+
+**199 tests** — 184 backend, 15 frontend — plus three Playwright drivers that
+run against the live application. `npm run verify`.
 
 | Milestone | Status |
 |---|---|
@@ -14,7 +18,7 @@ boundary. See `CLAUDE.md` for the coding contract and `docs/` for domain detail.
 | M3 — Core domain & admin CRUD | ✅ Done |
 | M4 — Trips, boarding & reconciliation | ✅ Done |
 | M5 — Realtime GPS & live tracking | ✅ Done |
-| M6 — Seed, verify & document | 🟡 Next |
+| M6 — Seed, verify & document | ✅ Done |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done
 
@@ -213,10 +217,33 @@ unit tests pin the per-role answer.
 
 ## M6 — Seed, verify & document
 
-- [ ] Demo seeder: XYZ Public School, 2 contractors, 8 buses, 4 routes, ~120 students
-- [ ] GPS simulator script
-- [ ] Full manual end-to-end acceptance run
-- [ ] Final docs pass
+- [x] Full demo tenant: XYZ Public School, 2 contractors, 8 buses, 4 routes,
+      120 students, 36 parent accounts, a login for every crew member
+- [x] Real Latur coordinates, so routes follow actual roads and geofences sit on
+      real junctions
+- [x] The family from the brief: one parent, three children, three buses
+- [x] `npm run seed:trip -- --start` — a trip per bus, balanced manifests
+- [x] `npm run simulate` — drives the fleet through the real HTTP API
+- [x] Three browser drivers wired into `npm run verify`
+- [x] Docs: `README.md`, `TESTING.md`, `DECISIONS.md`
+
+### The demo, end to end
+```
+docker compose up -d
+npm run seed
+npm run seed:trip -- --start
+npm run simulate -- --speed 4
+```
+Eight buses move across a map of Latur, stop arrivals appear as they happen, and
+a parent signed in beside it sees only their own three children's buses.
+
+### Bugs caught
+| Issue | Why it mattered |
+|---|---|
+| Trip sequence derived by counting | Seeding eight trips at once aborted a transaction. Retrying inside one does not work — a duplicate key poisons the session. Now an atomic counter claimed before the transaction (ADR-020). |
+| Seeder filled the first bus on each route to capacity | Correct behaviour from `assignStudent`, but it left half the fleet empty — not how a school balances a route. |
+| Only one crew member had a login | Seven of eight buses could not report a position, because ingest requires the reporter to be crew on the trip. A seed that demonstrates a broken fleet demonstrates nothing. |
+| Fleet map left a band of white | The bus list column grows with the fleet; a fixed map height only looked right with one bus. |
 
 ---
 

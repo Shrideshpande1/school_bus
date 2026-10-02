@@ -36,6 +36,7 @@ export { RouteStop } from './RouteStop.js';
 export { TransportAssignment, assignmentInForceAt } from './TransportAssignment.js';
 
 /* Operations */
+export { Counter } from './Counter.js';
 export { Trip } from './Trip.js';
 export { TripStudent } from './TripStudent.js';
 export { AttendanceEvent } from './AttendanceEvent.js';

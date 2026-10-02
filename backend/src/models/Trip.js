@@ -14,6 +14,7 @@ import mongoose from 'mongoose';
 import { TRIP_TYPE, TRIP_STATUS, CHECKLIST_ITEMS, canTransition, isTripActive } from '../constants/domain.js';
 import { optionalPoint } from './shared/pointSchema.js';
 import { tripPublicId } from '../utils/publicId.js';
+import { Counter } from './Counter.js';
 
 const { Schema } = mongoose;
 
@@ -189,20 +190,21 @@ tripSchema.methods.addTimeline = function addTimeline(entry) {
 
 /**
  * Build the date-plus-sequence public id.
- * `offset` lets a caller skip past a number that just collided.
+ *
+ * The sequence comes from an atomic counter rather than from counting trips,
+ * because counting is a read-modify-write that two concurrent creates both win.
+ * Call this *before* opening a transaction: a duplicate key would abort the
+ * transaction and poison its session. See `models/Counter.js`.
  */
-tripSchema.statics.nextPublicId = async function nextPublicId(schoolId, serviceDate, offset = 0) {
+tripSchema.statics.nextPublicId = async function nextPublicId(schoolId, serviceDate) {
   const dayStart = new Date(serviceDate);
   dayStart.setUTCHours(0, 0, 0, 0);
-  const dayEnd = new Date(dayStart.getTime() + 86_400_000);
 
-  // Per school per day, so two schools do not race for the same sequence.
-  const count = await this.countDocuments({
-    schoolId,
-    serviceDate: { $gte: dayStart, $lt: dayEnd },
-  });
+  const ymd = dayStart.toISOString().slice(0, 10).replace(/-/g, '');
+  // Scoped per school per day: a school's first trip is always 0001.
+  const sequence = await Counter.next(`trip:${schoolId}:${ymd}`);
 
-  return tripPublicId(dayStart, count + 1 + offset);
+  return tripPublicId(dayStart, sequence);
 };
 
 export const Trip = mongoose.model('Trip', tripSchema);

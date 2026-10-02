@@ -102,8 +102,14 @@ export function LiveFleetPage() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="overflow-hidden lg:col-span-2">
-          <div className="h-[28rem]">
+        {/*
+          `flex` plus `h-full` on the map so it fills whatever height the row
+          takes. The bus list beside it grows with the fleet, and a fixed map
+          height leaves a band of white under the map once there are more than a
+          handful of buses.
+        */}
+        <Card className="flex overflow-hidden lg:col-span-2">
+          <div className="h-full min-h-[28rem] w-full">
             {locatedBuses.length === 0 ? (
               <EmptyState
                 icon={WifiOff}
@@ -120,9 +126,9 @@ export function LiveFleetPage() {
           </div>
         </Card>
 
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader title="Buses" description="Anything needing attention is listed first." />
-          <CardBody className="max-h-[28rem] overflow-y-auto p-0">
+          <CardBody className="max-h-[32rem] min-h-0 flex-1 overflow-y-auto p-0">
             <ul className="divide-y divide-slate-100">
               {sorted.map((bus) => {
                 const selected = bus.id === selectedBusId;

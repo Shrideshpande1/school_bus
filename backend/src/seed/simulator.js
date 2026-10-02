@@ -97,10 +97,23 @@ async function pathFor(trip) {
   return { name: route?.name ?? 'route', points: stops.map((s) => fromPoint(s.location)).filter(Boolean) };
 }
 
-/** Walk a polyline at a constant speed, yielding a position per tick. */
-function* drive(points, { metresPerTick, deviate }) {
+/**
+ * Walk a polyline at a constant speed, yielding a position per tick.
+ *
+ * `startOffsetMetres` staggers buses that share a route. Two buses released
+ * from the same stop at the same speed sit exactly on top of each other for the
+ * whole run, which looks like one bus on the map and tells you nothing about
+ * whether the fleet view works.
+ */
+function* drive(points, { metresPerTick, deviate, startOffsetMetres = 0 }) {
   let leg = 0;
-  let along = 0;
+  let along = startOffsetMetres;
+
+  // Advance past any legs the offset already covers.
+  while (leg < points.length - 1 && along >= distanceMeters(points[leg], points[leg + 1])) {
+    along -= distanceMeters(points[leg], points[leg + 1]);
+    leg += 1;
+  }
 
   while (leg < points.length - 1) {
     const from = points[leg];
@@ -172,9 +185,22 @@ async function run() {
 
   log(`Driving ${trips.length} trip(s) at ${SPEED_MULTIPLIER}x${DEVIATE ? ', with a deviation' : ''}.\n`);
 
-  const runners = await Promise.all(trips.map((trip) => prepare(trip, school)));
+  const runners = (await Promise.all(trips.map((trip) => prepare(trip, school)))).filter(Boolean);
 
-  await Promise.all(runners.filter(Boolean).map(driveTrip));
+  /*
+   * Stagger buses that share a route, so they do not travel as one dot. Counted
+   * per route rather than globally: a bus alone on its route should start at
+   * its first stop.
+   */
+  const perRoute = new Map();
+  for (const runner of runners) {
+    const key = String(runner.trip.routeId);
+    const index = perRoute.get(key) ?? 0;
+    perRoute.set(key, index + 1);
+    runner.startOffsetMetres = index * 600;
+  }
+
+  await Promise.all(runners.map(driveTrip));
 
   log('\nAll trips finished their routes.');
 }
@@ -212,15 +238,18 @@ async function prepare(trip, school) {
   return { trip, device, token, points, routeName: name };
 }
 
-async function driveTrip({ trip, device, token, points, routeName }) {
+async function driveTrip({ trip, device, token, points, routeName, startOffsetMetres = 0 }) {
   const fleetNumber = trip.busId.fleetNumber;
   const metresPerTick = (BUS_SPEED_KMH * 1000 * (TICK_MS / 3600_000)) * SPEED_MULTIPLIER;
 
-  log(`  ${fleetNumber} on ${routeName}: ${points.length} waypoints`);
+  log(
+    `  ${fleetNumber} on ${routeName}: ${points.length} waypoints` +
+      (startOffsetMetres ? `, starting ${startOffsetMetres} m along` : ''),
+  );
 
   let sent = 0;
 
-  for (const position of drive(points, { metresPerTick, deviate: DEVIATE })) {
+  for (const position of drive(points, { metresPerTick, deviate: DEVIATE, startOffsetMetres })) {
     const result = await postFix(token, {
       tripId: String(trip._id),
       deviceId: device.deviceId,

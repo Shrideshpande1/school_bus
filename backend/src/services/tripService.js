@@ -163,7 +163,7 @@ export async function crewTripsToday(ctx, { driverId, caretakerId } = {}) {
  * then stored. Reading it live would mean a reassignment made at lunchtime
  * silently rewrote this morning's expected list.
  */
-export function createTrip(ctx, params, { req } = {}) {
+export async function createTrip(ctx, params, { req } = {}) {
   const { busId, routeId, tripType, serviceDate = new Date(), driverId, caretakerId } = params;
 
   if (!Object.values(TRIP_TYPE).includes(tripType)) {
@@ -171,6 +171,13 @@ export function createTrip(ctx, params, { req } = {}) {
   }
 
   const day = toServiceDate(serviceDate);
+
+  /*
+   * Claimed before the transaction opens, deliberately. The sequence comes from
+   * an atomic counter, and a duplicate key *inside* a transaction aborts it and
+   * poisons the session — retrying there is not possible.
+   */
+  const publicId = await Trip.nextPublicId(ctx.schoolId, day);
 
   return inTransaction(async (session) => {
     const [bus, route] = await Promise.all([
@@ -202,43 +209,25 @@ export function createTrip(ctx, params, { req } = {}) {
       );
     }
 
-    /*
-     * The sequence is derived by counting, which is a read-modify-write: two
-     * trips created at the same moment would pick the same number. The unique
-     * index rejects the loser, so retry with the next number rather than
-     * surfacing a duplicate-key error to an administrator.
-     */
-    let trip;
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const publicId = await Trip.nextPublicId(ctx.schoolId, day, attempt);
-
-      try {
-        [trip] = await Trip.create(
-          [
-            {
-              schoolId: ctx.schoolId,
-              publicId,
-              busId,
-              routeId,
-              driverId: driverId ?? null,
-              caretakerId: caretakerId ?? null,
-              tripType,
-              serviceDate: day,
-              status: TRIP_STATUS.SCHEDULED,
-              timeline: [
-                { type: 'TRIP_CREATED', message: `Trip created for ${bus.fleetNumber}`, actorId: req?.user?.id },
-              ],
-            },
+    const [trip] = await Trip.create(
+      [
+        {
+          schoolId: ctx.schoolId,
+          publicId,
+          busId,
+          routeId,
+          driverId: driverId ?? null,
+          caretakerId: caretakerId ?? null,
+          tripType,
+          serviceDate: day,
+          status: TRIP_STATUS.SCHEDULED,
+          timeline: [
+            { type: 'TRIP_CREATED', message: `Trip created for ${bus.fleetNumber}`, actorId: req?.user?.id },
           ],
-          session ? { session, ordered: true } : {},
-        );
-        break;
-      } catch (err) {
-        // Only a publicId collision is worth retrying; anything else is real.
-        const collidedOnPublicId = err?.code === 11000 && err?.keyPattern?.publicId;
-        if (!collidedOnPublicId || attempt === 4) throw err;
-      }
-    }
+        },
+      ],
+      session ? { session, ordered: true } : {},
+    );
 
     const manifest = await buildManifest(ctx, trip, { tripType, serviceDate: day, session });
 

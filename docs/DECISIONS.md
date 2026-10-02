@@ -100,3 +100,36 @@ Reason: a `sparse` unique index skips only *missing* values, not nulls — so a
 field defaulting to null makes the second document collide with the first.
 Likewise an inline `location.type` default writes `{ type: 'Point' }` with no
 coordinates, which a 2dsphere index rejects. Both were caught by tests.
+
+## ADR-020 Trip sequence from an atomic counter
+Decision: trip public ids take their daily sequence from an atomic `$inc` on a
+`counters` document, claimed *before* the transaction opens.
+Reason: deriving it by counting trips is a read-modify-write that two concurrent
+creates both win. Retrying inside the transaction does not help either — a
+duplicate key aborts the transaction and the session cannot be reused, which is
+how seeding eight trips at once failed. A claimed-but-unused number leaves a gap
+in the day's sequence; a gap is cosmetic, whereas two trips sharing the
+identifier operations staff use to talk about them is not.
+
+## ADR-021 Public ids unique per school, not globally
+Decision: `trips.publicId` is unique on `{ schoolId, publicId }`.
+Reason: the daily sequence restarts per school, so a school's first trip of the
+morning is always 0001 — numbering that interleaved across tenants would be
+meaningless to the people reading it. Every lookup is tenant-scoped already.
+
+## ADR-022 Fleet visibility scoped in the service, not the route
+Decision: `GET /tracking/fleet` filters to what the caller may see inside
+`trackingService`, rather than relying on route permissions.
+Reason: `live_location.view` is held by parents as well as staff, because a
+parent needs it for their own child's bus. Gating the endpoint on the permission
+alone handed every parent the whole fleet. Scoping in the service means no
+future route can reintroduce it.
+
+## ADR-023 Browser drivers as part of the test strategy
+Decision: three Playwright scripts (`drive`, `drive:crew`, `drive:tracking`) run
+against the live application and are part of the verification story.
+Reason: three significant bugs passed every unit test and every build — a modal
+rendering off-screen, every server error reading "cannot reach the server", and
+the fleet leak above. The tracking driver asserts on network and websocket
+payloads rather than rendered output, because a screen that displays one bus
+while receiving twelve has already leaked.

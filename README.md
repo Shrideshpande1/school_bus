@@ -51,7 +51,7 @@ docker compose up -d
 cd backend
 cp .env.example .env
 npm install
-npm run seed      # demo school, contractors, buses, routes, students, parents
+npm run seed      # XYZ Public School: 8 buses, 4 routes, 120 students
 npm run dev       # http://localhost:5000
 
 # 3. Frontend (new terminal)
@@ -60,6 +60,37 @@ cp .env.example .env
 npm install
 npm run dev       # http://localhost:5173
 ```
+
+### See it running
+
+```bash
+npm run seed:trip -- --start    # today's morning trip for every bus
+npm run simulate -- --speed 4   # drive them along their routes
+```
+
+Then open the live fleet at http://localhost:5173/live. Buses move on the map,
+stop arrivals appear as they happen, and the counts at the top flag anything not
+reporting.
+
+`npm run simulate -- --deviate` sends a bus off its route, to watch deviation
+detection wait out its grace period before raising anything.
+
+### Demo accounts
+
+Password for all of them: `Demo-Password-2026`
+
+| Role | Email | Lands on |
+|---|---|---|
+| School admin | `admin@xyzschool.test` | Fleet, people, routes, live map |
+| Transport manager | `transport@xyzschool.test` | Operations without user admin |
+| Driver | `rahul.patil@xyzschool.test` | Crew app — vehicle check, start trip |
+| Caretaker | `sneha.jadhav@xyzschool.test` | Crew app — student manifest |
+| Teacher | `sharma@xyzschool.test` | Their own classes |
+| Parent | `deshpande@example.test` | Three children, on three buses |
+| Platform operator | `ops@platform.test` | Cross-tenant |
+
+The driver and caretaker accounts are crew on BUS-001. Every other crew member
+has a login too — `firstname.lastname@xyzschool.test`.
 
 | Service | URL |
 |---|---|
@@ -71,6 +102,23 @@ npm run dev       # http://localhost:5173
 Google login and Google Maps are optional. Leave `GOOGLE_CLIENT_ID` and
 `VITE_GOOGLE_MAPS_API_KEY` unset and the app runs fully — the Google button hides
 itself and maps render on OpenStreetMap tiles.
+
+## Verifying it
+
+```bash
+npm run verify          # constants, lint and both test suites
+npm run drive           # admin screens in a real browser
+npm run drive:crew      # the crew flow, including a real offline leg
+npm run drive:tracking  # live tracking, and parent data isolation
+```
+
+The three `drive:*` scripts launch Chromium against the running app. They exist
+because several of the worst bugs in this repo's history passed every unit test
+and every build: a modal rendering off-screen, every server error reading
+"cannot reach the server", and `/tracking/fleet` handing parents the whole
+fleet. `drive:tracking` checks isolation by reading network and websocket
+payloads rather than the rendered page — a screen that *displays* one bus while
+*receiving* twelve has already leaked every child's location.
 
 ## Repository layout
 

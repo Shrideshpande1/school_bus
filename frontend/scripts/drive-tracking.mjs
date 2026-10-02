@@ -88,6 +88,13 @@ async function main() {
   const busIdsSeenByParent = new Set();
   /** Where each id came from, so a leak can be traced rather than guessed at. */
   const busIdSources = new Map();
+  /**
+   * The buses this parent's children are actually on, taken from the
+   * `/me/children` response as it arrives. Re-fetching from inside the page
+   * does not work: the access token lives in a module variable, not a cookie,
+   * so a bare `fetch` is unauthenticated.
+   */
+  const ownBusIds = new Set();
 
   const note = (id, source) => {
     busIdsSeenByParent.add(id);
@@ -102,7 +109,13 @@ async function main() {
       const body = await res.json();
       const found = new Set();
       collectBusIds(body?.data, found);
-      for (const id of found) note(id, res.url().replace(/^https?:\/\/[^/]+/, ''));
+
+      const path = res.url().replace(/^https?:\/\/[^/]+/, '');
+      for (const id of found) {
+        note(id, path);
+        // This endpoint returns only the signed-in parent's own children.
+        if (path.includes('/me/children')) ownBusIds.add(id);
+      }
     } catch {
       // Not JSON, or already consumed. Nothing to inspect.
     }
@@ -167,21 +180,39 @@ async function main() {
   /* The isolation check                                                     */
   /* ---------------------------------------------------------------------- */
 
-  const adminBusIds = new Set();
-  const fleetResponse = await admin.evaluate(async () => {
-    const res = await fetch('/api/v1/tracking/fleet', {
-      headers: { Authorization: `Bearer ${window.__token ?? ''}` },
-    });
-    return res.ok ? (await res.json()).data : null;
-  });
-  if (Array.isArray(fleetResponse)) for (const b of fleetResponse) adminBusIds.add(b.busId);
+  /*
+   * The correct assertion is not "one bus". The seeded parent has three
+   * children on three different buses — the brief's scenario — so a fixed
+   * number would be wrong in either direction.
+   *
+   * What must hold is that every bus id reaching the parent is one of their own
+   * children's, and that the fleet is strictly larger than what they received.
+   */
+  const fleetSize = await admin.evaluate(
+    () => document.querySelectorAll('.leaflet-marker-icon').length,
+  );
 
-  log(`\n  distinct bus ids reaching the parent's browser: ${busIdsSeenByParent.size}`);
-  for (const [id, source] of busIdSources) log(`    ${id}  from ${source}`);
+  log(`
+  buses carrying this parent's children: ${ownBusIds.size}`);
+  log(`  buses on the admin map: ${fleetSize}`);
+  log(`  distinct bus ids reaching the parent's browser: ${busIdsSeenByParent.size}`);
+  for (const [id, source] of busIdSources) {
+    const own = ownBusIds.has(id);
+    log(`    ${id}  from ${source}${own ? '' : '   <-- NOT THEIR CHILD'}`);
+  }
 
-  if (busIdsSeenByParent.size > 1) {
+  const foreign = [...busIdsSeenByParent].filter((id) => !ownBusIds.has(id));
+
+  if (foreign.length > 0) {
     problems.push(
-      `parent received ${busIdsSeenByParent.size} distinct bus ids — a parent must only ever receive their own child's bus`,
+      `parent received ${foreign.length} bus id(s) not carrying any of their children: ${foreign.join(', ')}`,
+    );
+  }
+
+  // The point of the check: the parent must not be getting the fleet.
+  if (fleetSize > 1 && busIdsSeenByParent.size >= fleetSize) {
+    problems.push(
+      `parent received ${busIdsSeenByParent.size} bus ids against a fleet of ${fleetSize} — that is the whole fleet`,
     );
   }
 
