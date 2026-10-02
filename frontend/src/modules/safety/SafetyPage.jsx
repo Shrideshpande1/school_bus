@@ -114,7 +114,7 @@ export function SafetyPage() {
               description="Emergencies raised by a driver or caretaker appear here the moment they happen."
             />
           ) : (
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-gray-100 dark:divide-gray-700">
               {[...open, ...settled].map((emergency) => (
                 <EmergencyRow
                   key={emergency.publicId}
@@ -140,14 +140,14 @@ export function SafetyPage() {
             description="A bus with no device is a bus the school cannot see."
           />
           <CardBody className="p-0">
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-gray-100 dark:divide-gray-700">
               {offline.map((device) => (
                 <li key={device._id} className="flex items-center gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-slate-900">
+                    <p className="truncate font-medium text-gray-900 dark:text-gray-100">
                       {device.busId?.fleetNumber ?? 'Unassigned'}
                     </p>
-                    <p className="truncate text-xs text-slate-500">{device.label ?? device.deviceId}</p>
+                    <p className="truncate text-xs text-gray-500 dark:text-gray-400">{device.label ?? device.deviceId}</p>
                   </div>
                   <Badge tone="warn">
                     {device.lastSeenAt
@@ -184,7 +184,7 @@ function EmergencyRow({ emergency, canResolve, acknowledging, onAcknowledge, onR
       <div className="flex items-start gap-3">
         <span
           className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full ${
-            isOpen ? 'bg-status-danger text-white' : 'bg-slate-100 text-slate-500'
+            isOpen ? 'bg-status-danger text-white' : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
           }`}
         >
           <meta.icon className="size-5" aria-hidden="true" />
@@ -192,14 +192,14 @@ function EmergencyRow({ emergency, canResolve, acknowledging, onAcknowledge, onR
 
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="font-semibold text-slate-900">{meta.label}</p>
+            <p className="font-semibold text-gray-900 dark:text-gray-100">{meta.label}</p>
             <Badge tone={isOpen ? 'danger' : 'idle'} dot>
               {emergency.status.toLowerCase()}
             </Badge>
-            <span className="font-mono text-xs text-slate-400">{emergency.publicId}</span>
+            <span className="font-mono text-xs text-gray-400 dark:text-gray-500">{emergency.publicId}</span>
           </div>
 
-          <p className="text-sm text-slate-700">
+          <p className="text-sm text-gray-700 dark:text-gray-300">
             {emergency.busId?.fleetNumber ?? 'Unknown bus'}
             {emergency.studentsOnboard > 0 && (
               <>
@@ -210,9 +210,9 @@ function EmergencyRow({ emergency, canResolve, acknowledging, onAcknowledge, onR
             )}
           </p>
 
-          {emergency.description && <p className="text-sm text-slate-600">{emergency.description}</p>}
+          {emergency.description && <p className="text-sm text-gray-600 dark:text-gray-300">{emergency.description}</p>}
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
             <span className="inline-flex items-center gap-1">
               <Clock className="size-3" aria-hidden="true" />
               {formatDistanceToNow(new Date(emergency.raisedAt), { addSuffix: true })}
@@ -237,7 +237,7 @@ function EmergencyRow({ emergency, canResolve, acknowledging, onAcknowledge, onR
           </div>
 
           {emergency.resolutionNote && (
-            <p className="mt-1 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+            <p className="mt-1 rounded-lg bg-gray-50 dark:bg-gray-800 px-3 py-2 text-sm text-gray-600 dark:text-gray-300">
               <CheckCircle2 className="mr-1 inline size-3.5 text-status-ok" aria-hidden="true" />
               {emergency.resolutionNote}
             </p>

@@ -1,0 +1,104 @@
+# UI
+
+The visual language follows `soft-tracker`'s `UI_GUIDELINES.md`
+(`E:\soft_tracker\soft-tracker-frontend\UI_GUIDELINES.md`). That document is the
+source; this one records what was adopted, what was deliberately not, and why —
+so a future change can tell a decision from an oversight.
+
+Implementation: `frontend/src/styles/index.css` (tokens), `frontend/src/components/ui/`
+(the kit), `frontend/src/layouts/` (the shells).
+
+## The one rule
+
+**Screens do not style themselves.** Every screen imports from
+`components/ui/index.js`. That is why this restyle touched thirteen components
+and four shells rather than thirty-one screens, and it is why the next one will
+too. A screen reaching for a raw colour is how the product drifts.
+
+## Adopted
+
+| | |
+|---|---|
+| **Primary** | `#6690F4` periwinkle, hover `#4076F2` — the `brand-*` ramp |
+| **Surfaces** | page `#f5f5f5`, cards `bg-white rounded border border-gray-200 shadow-sm` |
+| **Radii** | `rounded-sm` (2px) for inputs and badges, `rounded` (4px) for cards and buttons. Nothing is pill-shaped except a status dot |
+| **Inputs** | the notched label — sitting *on* the border at top-left, never below, never to the right, never replaced by a placeholder |
+| **Tables** | `gray-100` sticky heading, `UPPERCASE TRACKING-WIDER` labels, white / `gray-50` zebra, `brand-50` hover |
+| **Badges** | `rounded-sm`, Title Case, never a raw enum |
+| **Empty values** | an em dash, never a blank cell |
+| **Stat cards** | uppercase letter-spaced label, `text-2xl` value, toned icon chip |
+| **Modals** | footer right-aligned, cancel to the left of the primary action |
+| **Scrollbars** | 4px, cyan-to-emerald gradient thumb |
+| **Icons** | Lucide only, `aria-hidden` when decorative |
+| **Dark mode** | class-based on `<html>`, toggled and persisted |
+
+## Deliberately not adopted
+
+Three departures. Each is a product constraint, not a preference.
+
+**The crew interface keeps its large targets.** The reference's compact scale —
+`text-xs` labels, ~26px controls — is right for a desk. A caretaker marks
+children aboard a moving bus, one-handed, sometimes in gloves; `CLAUDE.md`
+requires that interface to minimise interaction, and a 26px control is not
+something you hit reliably over a speed bump. `/crew/*` carries `.crew-scale`
+(`index.css`), which restores 48px minimums and `text-base`. It takes the
+colours, the chrome and dark mode; it does not take the density.
+
+**The status palette is ours, not the reference's chart palette.** Status here
+means a child boarded, a bus is off route, an emergency is open. Those colours
+are tuned to be legible on a phone in daylight, and `status-*` is paired with a
+label and an icon on every screen — a parent checking whether their child got on
+cannot be asked to tell amber from green, and roughly one man in twelve cannot.
+The reference's `CHART_COLORS` are adopted separately as `chart-1..8`, for
+charts only.
+
+**Tables keep prev/next pagination.** The reference requires infinite scroll.
+Ours paginate, the API already returns `total`/`page`/`limit`, and the office
+staff who read these lists read them by page. The *look* is adopted in full; the
+mechanism is not. Revisit when a list gets long enough that paging through it is
+the slow part.
+
+## Dark mode
+
+Toggled on `<html>`, per the reference's §12 — the OS preference is the starting
+point, not the authority. A caretaker on a 06:30 winter run and a parent checking
+at 22:00 are both in the dark and may want the opposite of whatever their phone
+decided.
+
+Two implementation details worth keeping:
+
+- **A blocking script in `index.html` applies the saved theme before first
+  paint.** Without it every dark-mode load flashes white for as long as React
+  takes to boot, which on a phone on a weak connection is long enough to be
+  unpleasant. It duplicates `resolveInitialTheme()` from `hooks/useTheme.js` —
+  keep the two in step.
+- **`colorScheme` is set alongside the class**, so native scrollbars and form
+  controls follow. Without it they stay light on a dark page.
+
+The OS preference is followed only while the user has made no choice of their
+own. Once they have, a system change must not override it — that is the
+difference between a preference and a default.
+
+### Verifying it
+
+`npm run drive:theme` is the only thing that catches a dark-mode regression.
+Dark mode is the one change that can make a screen unreadable without breaking
+anything a test would notice: the markup is identical, the API is identical,
+every assertion still passes, and the text is grey on grey.
+
+So the driver measures the **contrast ratio** of every text node against the
+surface actually painted behind it, and fails below WCAG AA — 4.5:1 for normal
+text, 3:1 for large. That is what catches a `text-gray-600` that was never given
+a dark counterpart. It also checks the toggle persists across a reload, because
+a theme that resets on refresh is worse than no theme.
+
+All ten desk screens currently clear AA.
+
+## Changing a colour
+
+1. Tokens live in `@theme` in `frontend/src/styles/index.css`. Nothing else
+   declares a colour.
+2. Add the `dark:` counterpart in the same change. `drive:theme` will fail if
+   you do not.
+3. Status colours are safety-relevant. Changing one is a product decision, and
+   it must stay paired with its label and icon.

@@ -32,7 +32,12 @@ export function Spinner({ size = 'md', label = 'Loading', className }) {
 /** Full-area loading state, for a panel or page that has nothing to show yet. */
 export function LoadingState({ label = 'Loading…', className }) {
   return (
-    <div className={clsx('flex flex-col items-center justify-center gap-3 py-12 text-slate-500', className)}>
+    <div
+      className={clsx(
+        'flex flex-col items-center justify-center gap-3 py-12 text-gray-500 dark:text-gray-400',
+        className,
+      )}
+    >
       <Spinner size="lg" label={label} />
       <p className="text-sm">{label}</p>
     </div>
@@ -42,12 +47,14 @@ export function LoadingState({ label = 'Loading…', className }) {
 export function EmptyState({ icon: Icon = Inbox, title, description, action, className }) {
   return (
     <div className={clsx('flex flex-col items-center justify-center gap-3 px-6 py-12 text-center', className)}>
-      <div className="rounded-full bg-slate-100 p-3">
-        <Icon className="size-6 text-slate-400" aria-hidden="true" />
+      <div className="rounded-sm bg-gray-100 p-3 dark:bg-gray-700">
+        <Icon className="size-6 text-gray-400" aria-hidden="true" />
       </div>
       <div className="space-y-1">
-        <p className="font-medium text-slate-900">{title}</p>
-        {description && <p className="max-w-sm text-sm text-slate-500">{description}</p>}
+        <p className="font-medium text-gray-900 dark:text-gray-100">{title}</p>
+        {description && (
+          <p className="max-w-sm text-sm text-gray-500 dark:text-gray-400">{description}</p>
+        )}
       </div>
       {action}
     </div>
@@ -55,10 +62,26 @@ export function EmptyState({ icon: Icon = Inbox, title, description, action, cla
 }
 
 const ALERT_STYLES = {
-  info: { wrap: 'bg-brand-50 text-brand-900 ring-brand-200', icon: Info, iconColor: 'text-brand-600' },
-  success: { wrap: 'bg-status-ok-bg text-green-900 ring-green-200', icon: CheckCircle2, iconColor: 'text-status-ok' },
-  warning: { wrap: 'bg-status-warn-bg text-amber-900 ring-amber-200', icon: AlertTriangle, iconColor: 'text-status-warn' },
-  error: { wrap: 'bg-status-danger-bg text-red-900 ring-red-200', icon: XCircle, iconColor: 'text-status-danger' },
+  info: {
+    wrap: 'bg-brand-50 text-brand-900 border-brand-200 dark:bg-brand-900/20 dark:text-brand-100 dark:border-brand-800',
+    icon: Info,
+    iconColor: 'text-brand-600 dark:text-brand-400',
+  },
+  success: {
+    wrap: 'bg-status-ok-bg text-green-900 border-green-200 dark:bg-status-ok-bg-dk dark:text-green-100 dark:border-green-900',
+    icon: CheckCircle2,
+    iconColor: 'text-status-ok dark:text-status-ok-dk',
+  },
+  warning: {
+    wrap: 'bg-status-warn-bg text-amber-900 border-amber-200 dark:bg-status-warn-bg-dk dark:text-amber-100 dark:border-amber-900',
+    icon: AlertTriangle,
+    iconColor: 'text-status-warn dark:text-status-warn-dk',
+  },
+  error: {
+    wrap: 'bg-status-danger-bg text-red-900 border-red-200 dark:bg-status-danger-bg-dk dark:text-red-100 dark:border-red-900',
+    icon: XCircle,
+    iconColor: 'text-status-danger dark:text-status-danger-dk',
+  },
 };
 
 /**
@@ -75,7 +98,7 @@ export function Alert({ variant = 'info', title, children, correlationId, classN
     <div
       // Errors and warnings interrupt; informational messages wait their turn.
       role={variant === 'error' ? 'alert' : 'status'}
-      className={clsx('flex gap-3 rounded-lg px-4 py-3 text-sm ring-1 ring-inset', style.wrap, className)}
+      className={clsx('flex gap-3 rounded border px-4 py-3 text-sm', style.wrap, className)}
     >
       <Icon className={clsx('mt-0.5 size-4 shrink-0', style.iconColor)} aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1">
@@ -105,7 +128,7 @@ export function ErrorState({ error, onRetry, className }) {
           <button
             type="button"
             onClick={onRetry}
-            className="rounded-md px-2 py-1 text-xs font-medium underline underline-offset-2 hover:bg-red-100"
+            className="rounded-sm px-2 py-1 text-xs font-medium underline underline-offset-2 hover:bg-red-100 dark:hover:bg-red-900/40"
           >
             Retry
           </button>
@@ -122,18 +145,24 @@ export function ErrorState({ error, onRetry, className }) {
 /* -------------------------------------------------------------------------- */
 
 const TONES = {
-  ok: 'bg-status-ok-bg text-green-800 ring-green-200',
-  warn: 'bg-status-warn-bg text-amber-800 ring-amber-200',
-  danger: 'bg-status-danger-bg text-red-800 ring-red-200',
-  idle: 'bg-status-idle-bg text-slate-700 ring-slate-200',
-  info: 'bg-brand-50 text-brand-800 ring-brand-200',
+  ok: 'bg-status-ok-bg text-green-800 border-green-200 dark:bg-status-ok-bg-dk dark:text-green-200 dark:border-green-900',
+  warn: 'bg-status-warn-bg text-amber-800 border-amber-200 dark:bg-status-warn-bg-dk dark:text-amber-200 dark:border-amber-900',
+  danger: 'bg-status-danger-bg text-red-800 border-red-200 dark:bg-status-danger-bg-dk dark:text-red-200 dark:border-red-900',
+  idle: 'bg-status-idle-bg text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700 dark:bg-status-idle-bg-dk dark:text-gray-200 dark:border-gray-700',
+  info: 'bg-brand-50 text-brand-800 border-brand-200 dark:bg-brand-900/30 dark:text-brand-200 dark:border-brand-800',
 };
 
+/**
+ * Status chip.
+ *
+ * `rounded-sm`, not a pill — reference §8. The dot is the exception: it is a
+ * dot, and a squared one would read as a bullet.
+ */
 export function Badge({ tone = 'idle', children, className, dot = false }) {
   return (
     <span
       className={clsx(
-        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset',
+        'inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs font-medium',
         TONES[tone] ?? TONES.idle,
         className,
       )}

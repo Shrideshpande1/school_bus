@@ -1,10 +1,21 @@
 import clsx from 'clsx';
 
-/** Surfaces: the panel every list, form and summary sits on. */
+/**
+ * Surfaces: the panel every list, form and summary sits on.
+ *
+ * The reference's `.card` — `bg-white rounded shadow-sm border border-gray-200`
+ * with a `gray-800` dark counterpart. A border rather than a ring, because the
+ * notched field labels are painted on this surface and a ring sits outside the
+ * box where the notch expects an edge.
+ */
 export function Card({ className, children, as: Tag = 'div', ...props }) {
   return (
     <Tag
-      className={clsx('rounded-card bg-white shadow-sm ring-1 ring-slate-200', className)}
+      className={clsx(
+        'rounded border border-gray-200 bg-white shadow-sm',
+        'dark:border-gray-700 dark:bg-gray-800',
+        className,
+      )}
       {...props}
     >
       {children}
@@ -16,13 +27,16 @@ export function CardHeader({ title, description, action, className, children }) 
   return (
     <div
       className={clsx(
-        'flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-5 py-4',
+        'flex flex-wrap items-start justify-between gap-3 border-b border-gray-200 px-4 py-3',
+        'dark:border-gray-700',
         className,
       )}
     >
       <div className="min-w-0 space-y-0.5">
-        {title && <h2 className="truncate text-base font-semibold text-slate-900">{title}</h2>}
-        {description && <p className="text-sm text-slate-500">{description}</p>}
+        {title && (
+          <h2 className="truncate text-sm font-semibold text-gray-900 dark:text-gray-100">{title}</h2>
+        )}
+        {description && <p className="text-xs text-gray-500 dark:text-gray-400">{description}</p>}
         {children}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -31,11 +45,17 @@ export function CardHeader({ title, description, action, className, children }) 
 }
 
 export const CardBody = ({ className, children }) => (
-  <div className={clsx('px-5 py-4', className)}>{children}</div>
+  <div className={clsx('px-4 py-4', className)}>{children}</div>
 );
 
 export const CardFooter = ({ className, children }) => (
-  <div className={clsx('border-t border-slate-200 bg-slate-50/60 px-5 py-3', className)}>
+  <div
+    className={clsx(
+      'border-t border-gray-200 bg-gray-50/60 px-4 py-3',
+      'dark:border-gray-700 dark:bg-gray-900/40',
+      className,
+    )}
+  >
     {children}
   </div>
 );
@@ -52,26 +72,38 @@ export function StatCard({ label, value, tone = 'idle', icon: Icon, hint, classN
   const effectiveTone = value === 0 || value === '0' ? 'idle' : tone;
 
   const tones = {
-    idle: 'text-slate-900',
-    ok: 'text-status-ok',
-    warn: 'text-status-warn',
-    danger: 'text-status-danger',
-    info: 'text-brand-700',
+    idle: 'text-gray-900 dark:text-gray-100',
+    ok: 'text-status-ok dark:text-status-ok-dk',
+    warn: 'text-status-warn dark:text-status-warn-dk',
+    danger: 'text-status-danger dark:text-status-danger-dk',
+    info: 'text-brand-600 dark:text-brand-400',
+  };
+
+  /** The icon chip picks up the tone too, so the tile reads at a glance. */
+  const chips = {
+    idle: 'bg-gray-50 text-gray-400 dark:bg-gray-700 dark:text-gray-400',
+    ok: 'bg-status-ok-bg text-status-ok dark:bg-status-ok-bg-dk dark:text-status-ok-dk',
+    warn: 'bg-status-warn-bg text-status-warn dark:bg-status-warn-bg-dk dark:text-status-warn-dk',
+    danger: 'bg-status-danger-bg text-status-danger dark:bg-status-danger-bg-dk dark:text-status-danger-dk',
+    info: 'bg-brand-50 text-brand-600 dark:bg-brand-900/30 dark:text-brand-400',
   };
 
   return (
     <Card className={clsx('p-4', className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <p className="truncate text-sm font-medium text-slate-500">{label}</p>
+          {/* Reference §10: metric labels are uppercase and letter-spaced. */}
+          <p className="truncate text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+            {label}
+          </p>
           <p className={clsx('text-2xl font-semibold tabular-nums', tones[effectiveTone])}>
             {value}
           </p>
-          {hint && <p className="text-xs text-slate-400">{hint}</p>}
+          {hint && <p className="text-xs text-gray-400 dark:text-gray-500">{hint}</p>}
         </div>
         {Icon && (
-          <div className="rounded-lg bg-slate-50 p-2">
-            <Icon className="size-5 text-slate-400" aria-hidden="true" />
+          <div className={clsx('rounded-sm p-2', chips[effectiveTone])}>
+            <Icon className="size-5" aria-hidden="true" />
           </div>
         )}
       </div>
@@ -83,8 +115,13 @@ export function StatCard({ label, value, tone = 'idle', icon: Icon, hint, classN
 export function DescriptionItem({ label, children, className }) {
   return (
     <div className={clsx('space-y-0.5', className)}>
-      <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</dt>
-      <dd className="text-sm text-slate-900">{children ?? <span className="text-slate-400">—</span>}</dd>
+      <dt className="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+        {label}
+      </dt>
+      {/* Reference §4: an empty value is an em dash, never a blank cell. */}
+      <dd className="text-sm text-gray-900 dark:text-gray-100">
+        {children ?? <span className="text-gray-400 dark:text-gray-500">—</span>}
+      </dd>
     </div>
   );
 }
@@ -92,8 +129,8 @@ export function DescriptionItem({ label, children, className }) {
 export const PageHeader = ({ title, description, action, className, children }) => (
   <div className={clsx('flex flex-wrap items-start justify-between gap-4', className)}>
     <div className="min-w-0 space-y-1">
-      <h1 className="text-xl font-semibold text-slate-900 sm:text-2xl">{title}</h1>
-      {description && <p className="text-sm text-slate-500">{description}</p>}
+      <h1 className="text-lg font-semibold text-gray-900 sm:text-xl dark:text-gray-100">{title}</h1>
+      {description && <p className="text-sm text-gray-500 dark:text-gray-400">{description}</p>}
       {children}
     </div>
     {action && <div className="shrink-0">{action}</div>}

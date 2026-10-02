@@ -63,9 +63,9 @@ export function LiveFleetPage() {
         description="Where every bus is, right now"
         action={
           <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1.5 text-sm text-slate-500">
+            <span className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
               <Radio
-                className={`size-3.5 ${connected ? 'text-status-ok' : 'text-slate-400'}`}
+                className={`size-3.5 ${connected ? 'text-status-ok' : 'text-gray-400 dark:text-gray-500'}`}
                 aria-hidden="true"
               />
               {connected ? 'Live' : 'Reconnecting…'}
@@ -129,7 +129,7 @@ export function LiveFleetPage() {
         <Card className="flex flex-col">
           <CardHeader title="Buses" description="Anything needing attention is listed first." />
           <CardBody className="max-h-[32rem] min-h-0 flex-1 overflow-y-auto p-0">
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-gray-100 dark:divide-gray-700">
               {sorted.map((bus) => {
                 const selected = bus.id === selectedBusId;
                 const locatable = Number.isFinite(bus.lat);
@@ -142,12 +142,12 @@ export function LiveFleetPage() {
                       disabled={!locatable}
                       aria-pressed={selected}
                       className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors disabled:cursor-default ${
-                        selected ? 'bg-brand-50' : 'hover:bg-slate-50'
+                        selected ? 'bg-brand-50' : 'hover:bg-gray-50 dark:bg-gray-800'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-slate-900">{bus.fleetNumber}</p>
-                        <p className="truncate text-xs text-slate-500">
+                        <p className="truncate font-medium text-gray-900 dark:text-gray-100">{bus.fleetNumber}</p>
+                        <p className="truncate text-xs text-gray-500 dark:text-gray-400">
                           {bus.speed != null && bus.health === 'OK'
                             ? `${Math.round(bus.speed)} km/h`
                             : bus.ageSeconds != null
@@ -171,21 +171,21 @@ export function LiveFleetPage() {
         <Card>
           <CardHeader title="Recent activity" description="Stop arrivals and route alerts." />
           <CardBody className="max-h-64 overflow-y-auto p-0">
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-gray-100 dark:divide-gray-700">
               {events.map((event) => (
                 <li key={event.id} className="flex items-start gap-3 px-4 py-2.5 text-sm">
                   {event.type === 'ROUTE_DEVIATION' ? (
                     <TriangleAlert className="mt-0.5 size-4 shrink-0 text-status-danger" aria-hidden="true" />
                   ) : (
-                    <BusIcon className="mt-0.5 size-4 shrink-0 text-slate-400" aria-hidden="true" />
+                    <BusIcon className="mt-0.5 size-4 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="text-slate-900">
+                    <p className="text-gray-900 dark:text-gray-100">
                       <span className="font-medium">{event.fleetNumber}</span>{' '}
                       {describeEvent(event)}
                     </p>
                     {event.at && (
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
                         {formatDistanceToNow(new Date(event.at), { addSuffix: true })}
                       </p>
                     )}

@@ -67,13 +67,13 @@ export function RoutesPage() {
       key: 'code',
       header: 'Code',
       hideOnMobile: true,
-      render: (r) => <span className="font-mono text-sm text-slate-600">{r.code ?? '—'}</span>,
+      render: (r) => <span className="font-mono text-sm text-gray-600 dark:text-gray-300">{r.code ?? '—'}</span>,
     },
     {
       key: 'times',
       header: 'Departs',
       render: (r) => (
-        <span className="tabular-nums text-slate-700">
+        <span className="tabular-nums text-gray-700 dark:text-gray-300">
           {[r.morningStartTime, r.afternoonStartTime].filter(Boolean).join(' · ') || '—'}
         </span>
       ),
@@ -82,7 +82,7 @@ export function RoutesPage() {
       key: 'distance',
       header: 'Distance',
       hideOnMobile: true,
-      render: (r) => (r.distanceKm ? `${r.distanceKm} km` : <span className="text-slate-400">—</span>),
+      render: (r) => (r.distanceKm ? `${r.distanceKm} km` : <span className="text-gray-400 dark:text-gray-500">—</span>),
     },
     {
       key: 'status',
@@ -249,7 +249,7 @@ function RouteStopsPanel({ routeId, onBack }) {
               description="Add the first stop. The school itself is usually the last one on a morning run."
             />
           ) : (
-            <ol className="divide-y divide-slate-100">
+            <ol className="divide-y divide-gray-100 dark:divide-gray-700">
               {route.stops.map((stop, index) => (
                 <li key={stop._id} className="flex items-start gap-3 px-4 py-3">
                   <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-semibold text-brand-800 tabular-nums">
@@ -258,7 +258,7 @@ function RouteStopsPanel({ routeId, onBack }) {
 
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate font-medium text-slate-900">{stop.name}</p>
+                      <p className="truncate font-medium text-gray-900 dark:text-gray-100">{stop.name}</p>
                       {stop.isSchool && (
                         <Badge tone="info">
                           <School className="size-3" aria-hidden="true" />
@@ -266,7 +266,7 @@ function RouteStopsPanel({ routeId, onBack }) {
                         </Badge>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
                       {stop.landmark ? `${stop.landmark} · ` : ''}
                       {stop.coordinates.lat.toFixed(4)}, {stop.coordinates.lng.toFixed(4)} ·{' '}
                       {stop.geofenceRadiusMeters} m geofence

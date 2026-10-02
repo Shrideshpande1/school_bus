@@ -6,10 +6,10 @@ import { selectToasts, dismissToast } from '../../store/uiSlice.js';
 
 const ICONS = { success: CheckCircle2, warning: AlertTriangle, error: XCircle, info: Info };
 const STYLES = {
-  success: 'bg-white ring-green-200 text-green-900',
-  warning: 'bg-white ring-amber-200 text-amber-900',
-  error: 'bg-white ring-red-200 text-red-900',
-  info: 'bg-white ring-slate-200 text-slate-900',
+  success: 'bg-white dark:bg-gray-800 ring-green-200 text-green-900',
+  warning: 'bg-white dark:bg-gray-800 ring-amber-200 text-amber-900',
+  error: 'bg-white dark:bg-gray-800 ring-red-200 text-red-900',
+  info: 'bg-white dark:bg-gray-800 ring-gray-200 dark:ring-gray-700 text-gray-900 dark:text-gray-100',
 };
 const ICON_COLORS = {
   success: 'text-status-ok',

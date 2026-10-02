@@ -61,13 +61,13 @@ export function TripsPage() {
       <PageHeader title="Trips" description="Every run, with who travelled and how it ended" />
 
       <div className="flex flex-wrap gap-3">
-        <label className="flex items-center gap-2 text-sm text-slate-600">
+        <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
           <span className="sr-only sm:not-sr-only">Date</span>
           <input
             type="date"
             value={serviceDate}
             onChange={(e) => setServiceDate(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
+            className="rounded-lg border border-gray-300 dark:border-gray-600 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
           />
         </label>
 
@@ -102,22 +102,22 @@ export function TripsPage() {
       {!loading && !error && trips?.length > 0 && (
         <Card>
           <CardBody className="p-0">
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-gray-100 dark:divide-gray-700">
               {trips.map((trip) => (
                 <li key={trip._id}>
                   <button
                     type="button"
                     onClick={() => setSelectedTripId(trip._id)}
-                    className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left hover:bg-slate-50"
+                    className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:bg-gray-800"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium text-slate-900">
+                      <p className="truncate font-medium text-gray-900 dark:text-gray-100">
                         {trip.busId?.fleetNumber ?? 'Bus'}
-                        <span className="ml-2 text-sm font-normal text-slate-500">
+                        <span className="ml-2 text-sm font-normal text-gray-500 dark:text-gray-400">
                           {trip.routeId?.name}
                         </span>
                       </p>
-                      <p className="truncate text-xs text-slate-500">
+                      <p className="truncate text-xs text-gray-500 dark:text-gray-400">
                         {trip.tripType === 'MORNING' ? 'Morning' : 'Afternoon'} · {trip.publicId}
                         {trip.driverId && ` · ${trip.driverId.firstName} ${trip.driverId.lastName ?? ''}`}
                       </p>
@@ -173,7 +173,7 @@ function TripDetail({ tripId, onBack }) {
       >
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <StatusBadge status={trip.status} />
-          <span className="font-mono text-xs text-slate-400">{trip.publicId}</span>
+          <span className="font-mono text-xs text-gray-400 dark:text-gray-500">{trip.publicId}</span>
         </div>
       </PageHeader>
 
@@ -259,12 +259,12 @@ function TripDetail({ tripId, onBack }) {
         <Card>
           <CardHeader title="Students" description="As recorded by the caretaker." />
           <CardBody className="max-h-96 overflow-y-auto p-0">
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-gray-100 dark:divide-gray-700">
               {trip.manifest.map((row) => (
                 <li key={row._id} className="flex items-center gap-3 px-4 py-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-slate-900">{row.studentName}</p>
-                    <p className="truncate text-xs text-slate-500">
+                    <p className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{row.studentName}</p>
+                    <p className="truncate text-xs text-gray-500 dark:text-gray-400">
                       {row.boardedAt && `Boarded ${format(new Date(row.boardedAt), 'HH:mm')}`}
                       {row.offboardedAt && ` · dropped ${format(new Date(row.offboardedAt), 'HH:mm')}`}
                       {row.absenceReason && ` · ${row.absenceReason}`}
@@ -290,18 +290,18 @@ function TripDetail({ tripId, onBack }) {
           {trip.timeline?.length === 0 ? (
             <EmptyState title="Nothing recorded yet" />
           ) : (
-            <ol className="divide-y divide-slate-100">
+            <ol className="divide-y divide-gray-100 dark:divide-gray-700">
               {trip.timeline.map((entry) => (
                 <li key={entry._id} className="flex gap-3 px-4 py-2.5">
-                  <span className="shrink-0 font-mono text-xs tabular-nums text-slate-400">
+                  <span className="shrink-0 font-mono text-xs tabular-nums text-gray-400 dark:text-gray-500">
                     {format(new Date(entry.at), 'HH:mm')}
                   </span>
                   <span className="shrink-0">
                     <TimelineIcon type={entry.type} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm text-slate-900">{entry.message}</p>
-                    {entry.actorName && <p className="text-xs text-slate-500">{entry.actorName}</p>}
+                    <p className="text-sm text-gray-900 dark:text-gray-100">{entry.message}</p>
+                    {entry.actorName && <p className="text-xs text-gray-500 dark:text-gray-400">{entry.actorName}</p>}
                   </div>
                 </li>
               ))}
@@ -313,14 +313,14 @@ function TripDetail({ tripId, onBack }) {
       <Card>
         <CardHeader title="Stops" />
         <CardBody className="p-0">
-          <ol className="divide-y divide-slate-100">
+          <ol className="divide-y divide-gray-100 dark:divide-gray-700">
             {trip.stops.map((stop) => (
               <li key={stop._id} className="flex items-center gap-3 px-4 py-2.5">
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold tabular-nums text-slate-600">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-700 text-xs font-semibold tabular-nums text-gray-600 dark:text-gray-300">
                   {stop.sequence}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-sm text-slate-900">{stop.name}</span>
-                <span className="shrink-0 text-xs tabular-nums text-slate-500">
+                <span className="min-w-0 flex-1 truncate text-sm text-gray-900 dark:text-gray-100">{stop.name}</span>
+                <span className="shrink-0 text-xs tabular-nums text-gray-500 dark:text-gray-400">
                   {trip.tripType === 'MORNING' ? stop.morningArrivalTime : stop.afternoonArrivalTime}
                 </span>
               </li>
@@ -341,15 +341,15 @@ function TimelineIcon({ type }) {
     return <AlertTriangle className="size-4 text-status-warn" aria-hidden="true" />;
   }
   if (/ONBOARD|OFFBOARD|ABSENT/.test(type)) {
-    return <Users className="size-4 text-slate-400" aria-hidden="true" />;
+    return <Users className="size-4 text-gray-400 dark:text-gray-500" aria-hidden="true" />;
   }
   if (/STOP/.test(type)) {
-    return <MapPin className="size-4 text-slate-400" aria-hidden="true" />;
+    return <MapPin className="size-4 text-gray-400 dark:text-gray-500" aria-hidden="true" />;
   }
   if (/COMPLETED/.test(type)) {
     return <CheckCircle2 className="size-4 text-status-ok" aria-hidden="true" />;
   }
-  return <Clock className="size-4 text-slate-400" aria-hidden="true" />;
+  return <Clock className="size-4 text-gray-400 dark:text-gray-500" aria-hidden="true" />;
 }
 
 export default TripsPage;

@@ -173,9 +173,9 @@ export function SchoolFormModal({ school, onClose, onCreated, onSaved }) {
         </div>
 
         {!isEdit && (
-          <fieldset className="space-y-4 rounded-lg border border-slate-200 p-4">
-            <legend className="px-1 text-sm font-medium text-slate-700">First administrator</legend>
-            <p className="text-xs text-slate-500">
+          <fieldset className="space-y-4 rounded-lg border border-gray-200 dark:border-gray-700 p-4">
+            <legend className="px-1 text-sm font-medium text-gray-700 dark:text-gray-300">First administrator</legend>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
               {name ? `Who will run ${name}.` : 'Who will run the school.'} A tenant with no
               administrator is one nobody can sign in to, so this is created with it.
             </p>

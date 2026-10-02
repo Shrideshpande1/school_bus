@@ -40,7 +40,7 @@ export function SchoolSwitcher() {
 
   return (
     <div className="flex min-w-0 max-w-xs items-center gap-2">
-      <Building2 className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+      <Building2 className="size-4 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
       <Select
         aria-label="Act in a school"
         wrapperClassName="min-w-0 flex-1"

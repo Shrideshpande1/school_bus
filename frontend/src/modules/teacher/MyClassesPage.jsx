@@ -86,7 +86,7 @@ export function MyClassesPage() {
           <CardHeader
             title={current.name}
             action={
-              <span className="text-sm text-slate-500">
+              <span className="text-sm text-gray-500 dark:text-gray-400">
                 {travelling.length} of {current.students.length} use transport
               </span>
             }
@@ -95,7 +95,7 @@ export function MyClassesPage() {
             {current.students.length === 0 ? (
               <EmptyState icon={Users} title="No students in this class yet" />
             ) : (
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-gray-100 dark:divide-gray-700">
                 {current.students.map((student) => (
                   <StudentRow key={student._id} student={student} />
                 ))}
@@ -126,10 +126,10 @@ function StudentRow({ student }) {
   return (
     <li className="px-4 py-3 sm:flex sm:items-center sm:gap-3">
       <div className="min-w-0 sm:flex-1">
-        <p className="font-medium text-slate-900">
+        <p className="font-medium text-gray-900 dark:text-gray-100">
           {`${student.firstName} ${student.lastName ?? ''}`.trim()}
         </p>
-        <p className="truncate text-xs text-slate-500">{student.admissionNumber}</p>
+        <p className="truncate text-xs text-gray-500 dark:text-gray-400">{student.admissionNumber}</p>
       </div>
 
       <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:mt-0 sm:shrink-0 sm:justify-end">
@@ -142,7 +142,7 @@ function StudentRow({ student }) {
               {assignment.busId?.fleetNumber ?? 'Bus'}
             </Badge>
             {assignment.routeId?.name && (
-              <span className="text-xs text-slate-500">{assignment.routeId.name}</span>
+              <span className="text-xs text-gray-500 dark:text-gray-400">{assignment.routeId.name}</span>
             )}
             {assignment.kind === 'TEMPORARY' && <Badge tone="warn">Temporary</Badge>}
           </>

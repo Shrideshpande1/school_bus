@@ -93,15 +93,15 @@ export function ChangePasswordRequired() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
+    <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-800 px-4 py-10">
       <Card className="w-full max-w-md">
         <CardBody className="space-y-5">
           <div className="space-y-2">
             <span className="inline-flex size-10 items-center justify-center rounded-full bg-brand-50 text-brand-700">
               <KeyRound className="size-5" aria-hidden="true" />
             </span>
-            <h1 className="text-xl font-semibold text-slate-900">Choose your password</h1>
-            <p className="text-sm text-slate-500">
+            <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Choose your password</h1>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
               {user?.firstName ? `Welcome, ${user.firstName}. ` : ''}
               Your account was set up with a temporary password. Pick your own before you continue —
               nobody else should know it.

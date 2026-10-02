@@ -5,17 +5,78 @@ import { AlertCircle } from 'lucide-react';
 /**
  * Form controls.
  *
+ * The notched label comes from the reference's `UI_GUIDELINES.md` §3: the label
+ * sits on the border at the top-left of the field, never below it, never to the
+ * right, and never replaced by placeholder text.
+ *
+ * It is a *static* notch rather than a true floating label that animates up
+ * from inside the box. A label that only appears once you focus the field is a
+ * label that is missing for everyone reading the form before they touch it,
+ * which is the whole reason the guideline insists on having both a label and a
+ * placeholder.
+ *
  * Every control is wrapped by `Field`, which owns the label-to-input
  * association, the hint and the error. Doing it here rather than per form is
  * what stops a screen reader encountering an unlabelled box, and it means an
  * error is announced rather than only coloured red.
+ *
+ * The label's background has to match the surface behind it, because it is
+ * painted over the border to cut the notch. Fields live on cards and in modals,
+ * so that is white in light mode and `gray-800` in dark.
  */
 
-export function Field({ label, htmlFor, hint, error, required, className, children }) {
-  return (
-    <div className={clsx('space-y-1.5', className)}>
+/** The bordered box the control sits in. The notch is cut out of its top edge. */
+const shellClasses = (hasError, disabled, extra) =>
+  clsx(
+    'group relative rounded-sm border transition-colors duration-200',
+    hasError
+      ? 'border-status-danger focus-within:border-status-danger'
+      : 'border-gray-300 focus-within:border-brand-400 dark:border-gray-600 dark:focus-within:border-brand-400',
+    disabled && 'opacity-50',
+    extra,
+  );
+
+/** The control itself draws no border of its own — the shell above owns it. */
+const controlClasses = (extra) =>
+  clsx(
+    'w-full rounded-sm bg-transparent px-2 py-1.5 text-sm outline-none',
+    'text-gray-800 placeholder:text-gray-400 dark:text-gray-100 dark:placeholder:text-gray-500',
+    'disabled:cursor-not-allowed',
+    extra,
+  );
+
+const labelClasses = (hasError) =>
+  clsx(
+    'absolute -top-2.5 left-3 z-10 px-1 text-xs font-medium tracking-tight',
+    'bg-white transition-colors duration-200 dark:bg-gray-800',
+    hasError
+      ? 'text-status-danger'
+      : 'text-gray-600 group-focus-within:text-brand-600 dark:text-gray-400 dark:group-focus-within:text-brand-400',
+  );
+
+/**
+ * The shared wrapper: notch, hint and error.
+ *
+ * `children` is the bare control. Pass `bare` for a control that draws its own
+ * box — a checkbox, say — so it is labelled without being boxed.
+ */
+export function Field({
+  label,
+  htmlFor,
+  hint,
+  error,
+  required,
+  disabled,
+  className,
+  bare = false,
+  children,
+}) {
+  const content = bare ? (
+    children
+  ) : (
+    <div className={shellClasses(Boolean(error), disabled)}>
       {label && (
-        <label htmlFor={htmlFor} className="block text-sm font-medium text-slate-700">
+        <label htmlFor={htmlFor} className={labelClasses(Boolean(error))}>
           {label}
           {required && (
             <span className="ml-0.5 text-status-danger" aria-hidden="true">
@@ -24,14 +85,22 @@ export function Field({ label, htmlFor, hint, error, required, className, childr
           )}
         </label>
       )}
-
       {children}
+    </div>
+  );
 
-      {hint && !error && <p className="text-xs text-slate-500">{hint}</p>}
+  return (
+    <div className={clsx('w-full', label && !bare && 'pt-1', className)}>
+      {content}
+
+      {hint && !error && <p className="mt-1 px-1 text-xs text-gray-500 dark:text-gray-400">{hint}</p>}
 
       {error && (
         // `role="alert"` so the message is announced when it appears.
-        <p role="alert" className="flex items-start gap-1 text-xs text-status-danger">
+        <p
+          role="alert"
+          className="mt-1 flex items-start gap-1 px-1 text-xs text-status-danger dark:text-status-danger-dk"
+        >
           <AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </p>
@@ -40,23 +109,12 @@ export function Field({ label, htmlFor, hint, error, required, className, childr
   );
 }
 
-const controlClasses = (hasError, extra) =>
-  clsx(
-    'block w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900',
-    'placeholder:text-slate-400',
-    'disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500',
-    hasError
-      ? 'border-status-danger focus:border-status-danger focus:ring-1 focus:ring-status-danger'
-      : 'border-slate-300 focus:border-brand-600 focus:ring-1 focus:ring-brand-600',
-    extra,
-  );
-
 /**
  * Text input. Pass `label` to get the whole field; pass nothing and you get a
  * bare input for custom layouts.
  */
 export const Input = forwardRef(function Input(
-  { label, hint, error, required, className, wrapperClassName, id, ...props },
+  { label, hint, error, required, disabled, className, wrapperClassName, id, ...props },
   ref,
 ) {
   const generatedId = useId();
@@ -68,14 +126,20 @@ export const Input = forwardRef(function Input(
       ref={ref}
       id={inputId}
       required={required}
+      disabled={disabled}
       aria-invalid={error ? 'true' : undefined}
       aria-describedby={describedBy}
-      className={controlClasses(Boolean(error), className)}
+      className={controlClasses(className)}
       {...props}
     />
   );
 
-  if (!label && !hint && !error) return control;
+  if (!label && !hint && !error) {
+    // A bare input still needs its own border, since there is no shell.
+    return (
+      <div className={shellClasses(false, disabled, wrapperClassName)}>{control}</div>
+    );
+  }
 
   return (
     <Field
@@ -84,6 +148,7 @@ export const Input = forwardRef(function Input(
       hint={hint}
       error={error}
       required={required}
+      disabled={disabled}
       className={wrapperClassName}
     >
       {control}
@@ -92,11 +157,50 @@ export const Input = forwardRef(function Input(
 });
 
 export const Select = forwardRef(function Select(
-  { label, hint, error, required, options = [], placeholder, className, wrapperClassName, id, children, ...props },
+  {
+    label,
+    hint,
+    error,
+    required,
+    disabled,
+    options = [],
+    placeholder,
+    className,
+    wrapperClassName,
+    id,
+    children,
+    ...props
+  },
   ref,
 ) {
   const generatedId = useId();
   const selectId = id ?? generatedId;
+
+  const control = (
+    <select
+      ref={ref}
+      id={selectId}
+      required={required}
+      disabled={disabled}
+      aria-invalid={error ? 'true' : undefined}
+      // `appearance-none` would lose the native chevron; keeping it means the
+      // control reads as a select on every platform without us drawing one.
+      className={controlClasses(clsx('pr-7', className))}
+      {...props}
+    >
+      {placeholder && <option value="">{placeholder}</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+      {children}
+    </select>
+  );
+
+  if (!label && !hint && !error) {
+    return <div className={shellClasses(false, disabled, wrapperClassName)}>{control}</div>;
+  }
 
   return (
     <Field
@@ -105,30 +209,16 @@ export const Select = forwardRef(function Select(
       hint={hint}
       error={error}
       required={required}
+      disabled={disabled}
       className={wrapperClassName}
     >
-      <select
-        ref={ref}
-        id={selectId}
-        required={required}
-        aria-invalid={error ? 'true' : undefined}
-        className={controlClasses(Boolean(error), clsx('pr-8', className))}
-        {...props}
-      >
-        {placeholder && <option value="">{placeholder}</option>}
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-        {children}
-      </select>
+      {control}
     </Field>
   );
 });
 
 export const Textarea = forwardRef(function Textarea(
-  { label, hint, error, required, rows = 4, className, wrapperClassName, id, ...props },
+  { label, hint, error, required, disabled, rows = 4, className, wrapperClassName, id, ...props },
   ref,
 ) {
   const generatedId = useId();
@@ -141,6 +231,7 @@ export const Textarea = forwardRef(function Textarea(
       hint={hint}
       error={error}
       required={required}
+      disabled={disabled}
       className={wrapperClassName}
     >
       <textarea
@@ -148,8 +239,9 @@ export const Textarea = forwardRef(function Textarea(
         id={textareaId}
         rows={rows}
         required={required}
+        disabled={disabled}
         aria-invalid={error ? 'true' : undefined}
-        className={controlClasses(Boolean(error), className)}
+        className={controlClasses(clsx('resize-y', className))}
         {...props}
       />
     </Field>
@@ -166,14 +258,14 @@ export const Checkbox = forwardRef(function Checkbox({ label, hint, id, classNam
         ref={ref}
         id={boxId}
         type="checkbox"
-        className="mt-0.5 size-4 rounded border-slate-300 text-brand-700 focus:ring-brand-600"
+        className="mt-0.5 size-4 rounded-sm border-gray-300 text-brand-500 focus:ring-brand-400 dark:border-gray-600 dark:bg-gray-700"
         {...props}
       />
       <div className="min-w-0">
-        <label htmlFor={boxId} className="block text-sm text-slate-700">
+        <label htmlFor={boxId} className="block text-sm text-gray-700 dark:text-gray-200">
           {label}
         </label>
-        {hint && <p className="text-xs text-slate-500">{hint}</p>}
+        {hint && <p className="text-xs text-gray-500 dark:text-gray-400">{hint}</p>}
       </div>
     </div>
   );

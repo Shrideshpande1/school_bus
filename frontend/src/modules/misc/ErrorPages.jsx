@@ -10,11 +10,11 @@ function Shell({ icon: Icon, title, description, children }) {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
       <Card className="w-full max-w-md p-8 text-center">
-        <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-slate-100">
-          <Icon className="size-6 text-slate-500" aria-hidden="true" />
+        <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-700">
+          <Icon className="size-6 text-gray-500 dark:text-gray-400" aria-hidden="true" />
         </div>
-        <h1 className="text-lg font-semibold text-slate-900">{title}</h1>
-        <p className="mt-2 text-sm text-slate-500">{description}</p>
+        <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{title}</h1>
+        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">{description}</p>
         {children}
         <div className="mt-6">
           <Link
@@ -62,7 +62,7 @@ export function RouteErrorPage() {
   return (
     <Shell icon={AlertOctagon} title="Something went wrong" description={description}>
       {import.meta.env.DEV && error && (
-        <pre className="mt-4 max-h-48 overflow-auto rounded-lg bg-slate-900 p-3 text-left text-xs text-slate-100">
+        <pre className="mt-4 max-h-48 overflow-auto rounded-lg bg-gray-900 p-3 text-left text-xs text-gray-100">
           {error.stack ?? error.message ?? String(error)}
         </pre>
       )}

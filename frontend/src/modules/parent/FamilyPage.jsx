@@ -69,10 +69,10 @@ function ChildCard({ child }) {
         <CardBody className="space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="truncate text-lg font-semibold text-slate-900">
+              <p className="truncate text-lg font-semibold text-gray-900 dark:text-gray-100">
                 {child.firstName} {child.lastName}
               </p>
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-gray-500 dark:text-gray-400">
                 {child.classId?.name
                   ? `Class ${child.classId.name}`
                   : child.admissionNumber}
@@ -82,7 +82,7 @@ function ChildCard({ child }) {
           </div>
 
           {!assignment ? (
-            <p className="text-sm text-slate-500">
+            <p className="text-sm text-gray-500 dark:text-gray-400">
               No bus has been assigned yet. The school office arranges this.
             </p>
           ) : (
@@ -95,17 +95,17 @@ function ChildCard({ child }) {
 
               <dl className="space-y-2 text-sm">
                 <div className="flex items-center gap-2">
-                  <BusIcon className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+                  <BusIcon className="size-4 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
                   <dt className="sr-only">Bus</dt>
-                  <dd className="font-medium text-slate-900">
+                  <dd className="font-medium text-gray-900 dark:text-gray-100">
                     {assignment.busId?.fleetNumber ?? 'Assigned bus'}
                   </dd>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <MapPin className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+                  <MapPin className="size-4 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
                   <dt className="sr-only">Stop</dt>
-                  <dd className="text-slate-700">
+                  <dd className="text-gray-700 dark:text-gray-300">
                     {assignment.pickupStopId?.name ?? 'Your stop'}
                   </dd>
                 </div>

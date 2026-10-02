@@ -5,29 +5,46 @@ import { Loader2 } from 'lucide-react';
 /**
  * Button.
  *
- * Two details here are safety requirements rather than styling preferences.
+ * The variant set follows the reference's `UI_GUIDELINES.md` §9 — one `primary`
+ * per form or modal, `cancel` always to its left, `danger` behind a
+ * confirmation.
+ *
+ * Two details are safety requirements rather than styling preferences, and
+ * neither follows the reference's compact scale.
  *
  * `size="crew"` is a 56px target. The crew interface is used one-handed on a
- * moving bus, and a 36px button that works fine on a desk is not usable there.
+ * moving bus, and a 32px button that works fine on a desk is not usable there.
  *
- * `variant="danger"` is visually distinct from everything else because
+ * `variant="emergency"` is visually unlike anything else in the product because
  * docs/CODING_STANDARDS.md forbids putting a destructive action next to a common
  * one without making the difference obvious.
  */
 const VARIANTS = {
-  primary: 'bg-brand-700 text-white hover:bg-brand-800 active:bg-brand-900 shadow-sm',
-  secondary: 'bg-white text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50 active:bg-slate-100',
-  ghost: 'text-slate-700 hover:bg-slate-100 active:bg-slate-200',
+  primary: 'bg-brand-500 text-white hover:bg-brand-600 active:bg-brand-700 shadow-sm',
+  secondary:
+    'bg-gray-100 text-gray-700 border border-gray-300 hover:bg-gray-200 ' +
+    'dark:bg-gray-700 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-600',
+  /** The dismissal half of a pair. Always sits left of the primary action. */
+  cancel:
+    'bg-white text-gray-600 border border-gray-300 hover:bg-gray-100 ' +
+    'dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600 dark:hover:bg-gray-600',
+  outline:
+    'border border-brand-500 text-brand-600 hover:bg-brand-50 ' +
+    'dark:border-brand-400 dark:text-brand-400 dark:hover:bg-brand-900/20',
+  ghost: 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700',
   danger: 'bg-status-danger text-white hover:bg-red-700 active:bg-red-800 shadow-sm',
+  success: 'bg-status-ok text-white hover:bg-green-700 active:bg-green-800 shadow-sm',
   /** Reserved for the emergency action. Nothing else should look like this. */
-  emergency: 'bg-status-danger text-white text-lg font-bold uppercase tracking-wide shadow-lg hover:bg-red-700 active:bg-red-800 ring-4 ring-red-200',
+  emergency:
+    'bg-status-danger text-white text-lg font-bold uppercase tracking-wide shadow-lg ' +
+    'hover:bg-red-700 active:bg-red-800 ring-4 ring-red-200 dark:ring-red-900',
 };
 
 const SIZES = {
-  sm: 'h-8 px-3 text-sm gap-1.5',
-  md: 'h-10 px-4 text-sm gap-2',
-  lg: 'h-12 px-6 text-base gap-2',
-  /** Minimum comfortable target for use on a moving vehicle. */
+  sm: 'h-7 px-3 text-xs gap-1.5',
+  md: 'h-8 px-4 text-sm gap-2',
+  lg: 'h-10 px-5 text-sm gap-2',
+  /** Minimum comfortable target for use on a moving vehicle. Not compacted. */
   crew: 'min-h-14 px-6 text-base gap-2.5 w-full',
 };
 
@@ -56,7 +73,7 @@ export const Button = forwardRef(function Button(
       // Screen readers need to know the control is busy, not just visually spinning.
       aria-busy={loading || undefined}
       className={clsx(
-        'inline-flex items-center justify-center rounded-lg font-medium transition-colors',
+        'inline-flex items-center justify-center rounded font-medium transition-colors duration-200',
         'disabled:cursor-not-allowed disabled:opacity-50',
         VARIANTS[variant] ?? VARIANTS.primary,
         SIZES[size] ?? SIZES.md,
@@ -87,10 +104,10 @@ export const IconButton = forwardRef(function IconButton(
       aria-label={label}
       title={label}
       className={clsx(
-        'inline-flex items-center justify-center rounded-lg transition-colors',
+        'inline-flex items-center justify-center rounded transition-colors duration-200',
         'disabled:cursor-not-allowed disabled:opacity-50',
         VARIANTS[variant] ?? VARIANTS.ghost,
-        size === 'sm' ? 'size-8' : size === 'lg' ? 'size-12' : 'size-10',
+        size === 'sm' ? 'size-7' : size === 'lg' ? 'size-10' : 'size-8',
         className,
       )}
       {...props}

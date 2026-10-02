@@ -49,7 +49,7 @@ const PANEL_ID = 'people-panel';
 function ExpiryBadge({ date, label }) {
   if (!date) {
     return (
-      <span className="text-slate-400" title={`${label} not recorded`}>
+      <span className="text-gray-400 dark:text-gray-500" title={`${label} not recorded`}>
         —
       </span>
     );
@@ -61,7 +61,7 @@ function ExpiryBadge({ date, label }) {
   // Expired is a hard stop; a month's warning is enough to renew a licence.
   if (days < 0) return <Badge tone="danger" dot>{`Expired ${formatted}`}</Badge>;
   if (days <= 30) return <Badge tone="warn" dot>{formatted}</Badge>;
-  return <span className="text-slate-700">{formatted}</span>;
+  return <span className="text-gray-700 dark:text-gray-300">{formatted}</span>;
 }
 
 const fullName = (person) => `${person.firstName ?? ''} ${person.lastName ?? ''}`.trim();
@@ -143,7 +143,7 @@ const STAFF = {
         header: 'Licence',
         render: (d) => (
           <div className="space-y-0.5">
-            <p className="font-mono text-xs text-slate-600">{d.licenceNumber ?? '—'}</p>
+            <p className="font-mono text-xs text-gray-600 dark:text-gray-300">{d.licenceNumber ?? '—'}</p>
             <ExpiryBadge date={d.licenceExpiresOn} label="Licence expiry" />
           </div>
         ),
@@ -196,13 +196,13 @@ const STAFF = {
       {
         key: 'email',
         header: 'Email',
-        render: (t) => <span className="text-slate-700">{t.email ?? '—'}</span>,
+        render: (t) => <span className="text-gray-700 dark:text-gray-300">{t.email ?? '—'}</span>,
       },
       {
         key: 'code',
         header: 'Employee code',
         hideOnMobile: true,
-        render: (t) => (t.employeeCode ? <IdCell value={t.employeeCode} /> : <span className="text-slate-400">—</span>),
+        render: (t) => (t.employeeCode ? <IdCell value={t.employeeCode} /> : <span className="text-gray-400 dark:text-gray-500">—</span>),
       },
     ],
   },
@@ -250,7 +250,7 @@ function StaffTab({
             key: 'employment',
             header: 'Employed by',
             hideOnMobile: true,
-            render: (person) => <span className="text-slate-700">{employment(person)}</span>,
+            render: (person) => <span className="text-gray-700 dark:text-gray-300">{employment(person)}</span>,
           },
         ]),
     ...columns,
@@ -400,14 +400,14 @@ function ClassesTab() {
             ))}
           </div>
         ) : (
-          <span className="text-slate-400">None</span>
+          <span className="text-gray-400 dark:text-gray-500">None</span>
         ),
     },
     {
       key: 'level',
       header: 'Level',
       hideOnMobile: true,
-      render: (c) => <span className="tabular-nums text-slate-700">{c.level}</span>,
+      render: (c) => <span className="tabular-nums text-gray-700 dark:text-gray-300">{c.level}</span>,
     },
     {
       key: 'status',
@@ -541,7 +541,7 @@ function ParentsTab() {
       key: 'phone',
       header: 'Phone',
       hideOnMobile: true,
-      render: (p) => <span className="text-slate-700">{p.phone ?? '—'}</span>,
+      render: (p) => <span className="text-gray-700 dark:text-gray-300">{p.phone ?? '—'}</span>,
     },
     {
       key: 'lastLogin',
@@ -549,9 +549,9 @@ function ParentsTab() {
       hideOnMobile: true,
       render: (p) =>
         p.lastLoginAt ? (
-          <span className="text-slate-700">{format(new Date(p.lastLoginAt), 'd MMM yyyy')}</span>
+          <span className="text-gray-700 dark:text-gray-300">{format(new Date(p.lastLoginAt), 'd MMM yyyy')}</span>
         ) : (
-          <span className="text-slate-400">Never</span>
+          <span className="text-gray-400 dark:text-gray-500">Never</span>
         ),
     },
     {

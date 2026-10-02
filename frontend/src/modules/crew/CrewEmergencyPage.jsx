@@ -94,8 +94,8 @@ export function CrewEmergencyPage() {
           <CardBody className="space-y-3 text-center">
             <CheckCircle2 className="mx-auto size-12 text-status-ok" aria-hidden="true" />
             <div>
-              <h1 className="text-lg font-semibold text-slate-900">The school has been alerted</h1>
-              <p className="mt-1 text-sm text-slate-600">
+              <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100">The school has been alerted</h1>
+              <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
                 {raised.bus?.fleetNumber ?? 'Your bus'}
                 {raised.studentsOnboard > 0 && ` · ${raised.studentsOnboard} student(s) on board`}
               </p>
@@ -190,7 +190,7 @@ export function CrewEmergencyPage() {
         <CardBody>
           <a
             href="tel:+912382000000"
-            className="flex min-h-14 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 font-medium text-white"
+            className="flex min-h-14 items-center justify-center gap-2 rounded-lg bg-gray-900 px-4 font-medium text-white"
           >
             <Phone className="size-5" aria-hidden="true" />
             Call the school office

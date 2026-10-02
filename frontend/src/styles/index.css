@@ -3,42 +3,92 @@
 /**
  * Design tokens.
  *
- * Tailwind v4 takes its theme from CSS, so this file is the design system.
+ * The visual language follows `soft-tracker`'s `UI_GUIDELINES.md` — the same
+ * periwinkle primary, the compact scale, the notched input labels, the grey
+ * table heading, the gradient scrollbar. That project expresses its tokens
+ * through `tailwind.config.js`; this one is on Tailwind v4, where the theme
+ * *is* CSS, so the same palette is declared here instead of being ported to a
+ * config file that v4 no longer reads.
  *
- * Two constraints shaped the palette. First, status colour has to be legible on
- * a phone screen in daylight, held by a caretaker on a moving bus. Second,
- * status must never be carried by hue alone — the UI pairs every colour with a
- * label or an icon, because a parent checking whether their child boarded cannot
- * be asked to distinguish amber from green.
+ * Two things deliberately do not follow it.
+ *
+ * The **status palette** stays tuned for this product rather than adopting the
+ * reference's chart colours. Status here means a child boarded, a bus is off
+ * route, an emergency is open — it has to be legible on a phone held in
+ * daylight, and it is never carried by hue alone, because a parent checking
+ * whether their child got on cannot be asked to tell amber from green.
+ *
+ * And the **crew interface keeps its large targets**. The reference's compact
+ * scale is right for a desk; a caretaker marking children aboard a moving bus
+ * needs 56px, which is why `.crew-scale` below opts those screens back out.
  */
+
+/* Class-based dark mode, as the reference does it — toggled on <html>, not
+   inherited from the OS, so the choice survives and can be overridden. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
-  /* Brand */
-  --color-brand-50: #eff6ff;
-  --color-brand-100: #dbeafe;
-  --color-brand-200: #bfdbfe;
-  --color-brand-300: #93c5fd;
-  --color-brand-400: #60a5fa;
-  --color-brand-500: #3b82f6;
-  --color-brand-600: #2563eb;
-  --color-brand-700: #1d4ed8;
-  --color-brand-800: #1e40af;
-  --color-brand-900: #1e3a8a;
+  /* Primary — the reference's periwinkle ramp. */
+  --color-brand-50: #f6f8fe;
+  --color-brand-100: #eaf0fe;
+  --color-brand-200: #d1defc;
+  --color-brand-300: #b3c8fa;
+  --color-brand-400: #8cacf7;
+  --color-brand-500: #6690f4;
+  --color-brand-600: #4076f2;
+  --color-brand-700: #4260ac;
+  --color-brand-800: #2f4584;
+  --color-brand-900: #1f3064;
 
   /* Operational status. Named for meaning, not hue, so a rename is a design
-     decision rather than a find-and-replace. */
-  --color-status-ok: #16a34a;        /* on route, on time, boarded */
+     decision rather than a find-and-replace. The `-dk` pairs are the same
+     meanings re-tuned for a dark surface, where a mid-tone green on near-black
+     loses the contrast that makes it readable at a glance. */
+  --color-status-ok: #16a34a;
   --color-status-ok-bg: #f0fdf4;
-  --color-status-warn: #d97706;      /* delayed, approaching, stale GPS */
+  --color-status-ok-dk: #4ade80;
+  --color-status-ok-bg-dk: #052e16;
+
+  --color-status-warn: #d97706;
   --color-status-warn-bg: #fffbeb;
-  --color-status-danger: #dc2626;    /* breakdown, deviation, emergency */
+  --color-status-warn-dk: #fbbf24;
+  --color-status-warn-bg-dk: #451a03;
+
+  --color-status-danger: #dc2626;
   --color-status-danger-bg: #fef2f2;
-  --color-status-idle: #64748b;      /* scheduled, completed, offline */
+  --color-status-danger-dk: #f87171;
+  --color-status-danger-bg-dk: #450a0a;
+
+  --color-status-idle: #64748b;
   --color-status-idle-bg: #f8fafc;
+  --color-status-idle-dk: #94a3b8;
+  --color-status-idle-bg-dk: #1e293b;
+
+  /* The sidebar's own surface. "Classic Dark" from the reference's sidebar
+     options — it reads as chrome rather than content in both modes, which is
+     what keeps the page itself the thing you look at. */
+  --color-shell: #36384c;
+  --color-shell-line: #484b63;
+  --color-shell-muted: #9ca3af;
+
+  /* Chart palette, in use order. From the reference's CHART_COLORS. */
+  --color-chart-1: #02caff;
+  --color-chart-2: #10b981;
+  --color-chart-3: #f59e0b;
+  --color-chart-4: #8b5cf6;
+  --color-chart-5: #ef4444;
+  --color-chart-6: #06b6d4;
+  --color-chart-7: #f97316;
+  --color-chart-8: #84cc16;
 
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, monospace;
 
-  --radius-card: 0.75rem;
+  /* Small radii, per the reference: `rounded-sm` for inputs and badges,
+     `rounded` for cards. Nothing here is pill-shaped except a status dot. */
+  --radius-sm: 0.125rem;
+  --radius-DEFAULT: 0.25rem;
+  --radius-card: 0.25rem;
 }
 
 @layer base {
@@ -46,10 +96,11 @@
     -webkit-text-size-adjust: 100%;
     /* Stops the layout shifting sideways when a long list gains a scrollbar. */
     scrollbar-gutter: stable;
+    scroll-behavior: smooth;
   }
 
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    @apply bg-[#f5f5f5] text-slate-900 antialiased dark:bg-gray-900 dark:text-gray-100;
     font-family: var(--font-sans);
     /* Respects the notch and home indicator on the crew's phones. */
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -61,7 +112,7 @@
    * removes outlines for looks.
    */
   :where(a, button, input, select, textarea, [tabindex]):focus-visible {
-    @apply outline-2 outline-offset-2 outline-brand-600;
+    @apply outline-2 outline-offset-2 outline-brand-500;
   }
 
   /* Safety-critical actions must stay obvious; honour the user's setting. */
@@ -75,6 +126,29 @@
       scroll-behavior: auto !important;
     }
   }
+
+  /**
+   * The 4px gradient scrollbar from the reference.
+   *
+   * Firefox gets the standard two-property form; it cannot render a gradient
+   * thumb, so it takes the nearer of the two stops rather than nothing.
+   */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #02caff transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #02caff, #10b981);
+    border-radius: 2px;
+  }
 }
 
 @layer components {
@@ -83,6 +157,43 @@
     @apply sr-only;
   }
   .skip-link:focus {
-    @apply not-sr-only fixed top-2 left-2 z-50 rounded-md bg-brand-700 px-4 py-2 text-white;
+    @apply not-sr-only fixed top-2 left-2 z-50 rounded bg-brand-600 px-4 py-2 text-white;
+  }
+
+  /**
+   * Table zebra striping, as a CSS rule rather than a per-row class.
+   *
+   * Wrapped in `:where()` so it carries **zero specificity** — these tables
+   * tint individual rows for meaning (a trip completed with a child
+   * unaccounted for, a bus not reporting), and at any real specificity the
+   * stripe would paint over exactly the rows that need to stand out. Copied
+   * from the reference, including that reasoning.
+   */
+  :where(.tbl-zebra > tr:nth-child(even)) {
+    @apply bg-gray-50 dark:bg-gray-800/40;
+  }
+
+  /* Full specificity, because it has to beat the stripe above — but skipped on
+     any row that sets its own background, so a meaning-tinted row keeps it. */
+  .tbl-zebra > tr:not([class*='bg-']):hover {
+    @apply bg-brand-50 dark:bg-gray-700/50;
+  }
+
+  /**
+   * The crew opt-out.
+   *
+   * Everything above is the reference's compact desk scale. A driver or
+   * caretaker uses this product one-handed, in a moving vehicle, often in
+   * gloves — `CLAUDE.md` is explicit that their interface must minimise
+   * interaction, and a 26px control is not something you hit reliably over a
+   * speed bump. These screens keep the colours and the chrome and give back
+   * the size.
+   */
+  .crew-scale button,
+  .crew-scale [role='button'] {
+    min-height: 3rem;
+  }
+  .crew-scale {
+    @apply text-base;
   }
 }

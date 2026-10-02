@@ -117,11 +117,11 @@ export function CrewChecklistPage() {
       />
 
       <div
-        className="flex items-center justify-between rounded-lg bg-white px-4 py-3 text-sm ring-1 ring-slate-200"
+        className="flex items-center justify-between rounded-lg bg-white dark:bg-gray-800 px-4 py-3 text-sm ring-1 ring-gray-200 dark:ring-gray-700"
         aria-live="polite"
       >
-        <span className="text-slate-600">Checked</span>
-        <span className="font-semibold tabular-nums text-slate-900">
+        <span className="text-gray-600 dark:text-gray-300">Checked</span>
+        <span className="font-semibold tabular-nums text-gray-900 dark:text-gray-100">
           {answered} of {ITEMS.length}
         </span>
       </div>
@@ -141,8 +141,8 @@ export function CrewChecklistPage() {
               <Card className="p-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium text-slate-900">{item.label}</p>
-                    <p className="text-xs text-slate-500">{item.hint}</p>
+                    <p className="font-medium text-gray-900 dark:text-gray-100">{item.label}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">{item.hint}</p>
                   </div>
 
                   <div className="flex shrink-0 gap-2">
@@ -155,7 +155,7 @@ export function CrewChecklistPage() {
                       className={`flex size-12 items-center justify-center rounded-lg ring-1 transition-colors ${
                         answer?.ok === true
                           ? 'bg-status-ok text-white ring-status-ok'
-                          : 'bg-white text-slate-400 ring-slate-300'
+                          : 'bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 ring-gray-300 dark:ring-gray-600'
                       }`}
                     >
                       <Check className="size-5" aria-hidden="true" />
@@ -169,7 +169,7 @@ export function CrewChecklistPage() {
                       className={`flex size-12 items-center justify-center rounded-lg ring-1 transition-colors ${
                         answer?.ok === false
                           ? 'bg-status-danger text-white ring-status-danger'
-                          : 'bg-white text-slate-400 ring-slate-300'
+                          : 'bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 ring-gray-300 dark:ring-gray-600'
                       }`}
                     >
                       <X className="size-5" aria-hidden="true" />

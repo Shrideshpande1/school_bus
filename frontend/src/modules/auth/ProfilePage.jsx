@@ -120,21 +120,21 @@ export function ProfilePage() {
           {!loadError && sessions === null && <LoadingState label="Loading devices…" />}
 
           {sessions?.length > 0 && (
-            <ul className="divide-y divide-slate-200">
+            <ul className="divide-y divide-gray-200 dark:divide-gray-700">
               {sessions.map((session) => (
                 <li key={session.id} className="flex items-start gap-3 px-5 py-4">
-                  <Laptop className="mt-0.5 size-5 shrink-0 text-slate-400" aria-hidden="true" />
+                  <Laptop className="mt-0.5 size-5 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
 
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-medium text-slate-900">{session.device}</p>
+                      <p className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{session.device}</p>
                       {session.current && (
                         <Badge tone="ok" dot>
                           This device
                         </Badge>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
                       {session.ip ? `${session.ip} · ` : ''}
                       last used {formatDistanceToNow(new Date(session.lastUsedAt), { addSuffix: true })}
                     </p>

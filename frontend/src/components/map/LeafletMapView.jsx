@@ -175,7 +175,7 @@ export function LeafletMapView({
           <Marker position={[stop.lat, stop.lng]} icon={stopIcon(stop.sequence)}>
             <Popup>
               <p className="font-medium">{stop.name}</p>
-              {stop.arrivalTime && <p className="text-xs text-slate-500">Due {stop.arrivalTime}</p>}
+              {stop.arrivalTime && <p className="text-xs text-gray-500 dark:text-gray-400">Due {stop.arrivalTime}</p>}
             </Popup>
           </Marker>
         </div>
@@ -194,7 +194,7 @@ export function LeafletMapView({
               <p className="text-xs">{healthLabel(bus.health)}</p>
               {bus.speed != null && <p className="text-xs">{Math.round(bus.speed)} km/h</p>}
               {bus.ageSeconds != null && (
-                <p className="text-xs text-slate-500">Updated {bus.ageSeconds}s ago</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">Updated {bus.ageSeconds}s ago</p>
               )}
             </Popup>
           </Marker>

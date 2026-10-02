@@ -72,7 +72,7 @@ export function StudentsPage() {
       render: (s) => {
         const section = s.classId?.sections?.find((sec) => String(sec._id) === String(s.sectionId));
         return (
-          <span className="text-slate-700">
+          <span className="text-gray-700 dark:text-gray-300">
             {s.classId?.name ?? '—'}
             {section ? `-${section.name}` : ''}
           </span>
@@ -86,7 +86,7 @@ export function StudentsPage() {
         s.usesTransport ? (
           <Badge tone="info">Uses transport</Badge>
         ) : (
-          <span className="text-sm text-slate-500">Not travelling</span>
+          <span className="text-sm text-gray-500 dark:text-gray-400">Not travelling</span>
         ),
     },
     {
@@ -526,7 +526,7 @@ function AssignTransportModal({ student, onClose, onSaved }) {
         </div>
 
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium text-slate-700">Which trips</legend>
+          <legend className="text-sm font-medium text-gray-700 dark:text-gray-300">Which trips</legend>
           <Checkbox label="Morning" {...register('morningTrip')} />
           <Checkbox label="Afternoon" {...register('afternoonTrip')} />
           {errors.morningTrip?.message && (
@@ -571,15 +571,15 @@ function TransportHistoryModal({ student, onClose }) {
       footer={<Button onClick={onClose}>Close</Button>}
     >
       {error && <Alert variant="error">Could not load the history.</Alert>}
-      {!error && history === null && <p className="text-sm text-slate-500">Loading…</p>}
-      {history?.length === 0 && <p className="text-sm text-slate-500">No transport has been assigned yet.</p>}
+      {!error && history === null && <p className="text-sm text-gray-500 dark:text-gray-400">Loading…</p>}
+      {history?.length === 0 && <p className="text-sm text-gray-500 dark:text-gray-400">No transport has been assigned yet.</p>}
 
       {history?.length > 0 && (
         <ol className="space-y-3">
           {history.map((a) => (
-            <li key={a._id} className="rounded-lg border border-slate-200 p-3">
+            <li key={a._id} className="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-medium text-slate-900">
+                <p className="font-medium text-gray-900 dark:text-gray-100">
                   {a.busId?.fleetNumber ?? 'Bus'} · {a.routeId?.name ?? 'Route'}
                 </p>
                 <div className="flex gap-1.5">
@@ -587,7 +587,7 @@ function TransportHistoryModal({ student, onClose }) {
                   <Badge tone={a.effectiveTo ? 'idle' : 'ok'}>{a.effectiveTo ? 'Ended' : 'Current'}</Badge>
                 </div>
               </div>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                 {format(new Date(a.effectiveFrom), 'd MMM yyyy')}
                 {' → '}
                 {a.effectiveTo ? format(new Date(a.effectiveTo), 'd MMM yyyy') : 'ongoing'}

@@ -116,6 +116,7 @@ npm run drive:tracking      # live tracking, and parent data isolation
 npm run drive:notifications # fan-out, and per-recipient isolation
 npm run drive:onboarding    # creates a real school, administrator and parent
 npm run drive:journey       # the audit: empty database to completed trip
+npm run drive:theme         # dark mode, checked for contrast on every screen
 ```
 
 The `drive:*` scripts launch Chromium against the running app. They exist
@@ -154,6 +155,7 @@ Start with [CLAUDE.md](CLAUDE.md), then the doc relevant to your task:
 | [docs/DATABASE.md](docs/DATABASE.md) | Collections, relationships, indexes |
 | [docs/RBAC.md](docs/RBAC.md) | Roles and the permission matrix |
 | [docs/API.md](docs/API.md) | Conventions and endpoints |
+| [docs/UI.md](docs/UI.md) | The design language, and the three places it departs from the reference |
 | [docs/REALTIME.md](docs/REALTIME.md) | GPS pipeline, sockets, geofencing |
 | [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | Boarding, breakdown, emergency, reconciliation |
 | [docs/SECURITY.md](docs/SECURITY.md) | Auth, authorization, privacy, logging |

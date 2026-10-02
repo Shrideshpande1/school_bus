@@ -1,6 +1,6 @@
 # Testing Strategy
 
-330 tests as of M9: 308 backend, 22 frontend, plus seven browser drivers.
+330 tests as of M9: 308 backend, 22 frontend, plus eight browser drivers.
 
 ```bash
 npm run verify              # constants, lint, both suites
@@ -13,6 +13,7 @@ npm run drive:tracking      # live tracking and parent isolation
 npm run drive:notifications # fan-out and per-recipient isolation
 npm run drive:onboarding    # a real school, administrator and parent, created
 npm run drive:journey       # the whole product, empty database to completed trip
+npm run drive:theme         # dark mode, measured for contrast rather than eyeballed
 ```
 
 `drive:journey` is the audit driver. Unlike the others it **does not stop at the first
@@ -81,6 +82,7 @@ Four of the worst bugs in this repo passed every unit test and every build:
 
 | Bug | What the tests saw |
 |---|---|
+| Dark mode rendered two table columns grey-on-grey | Green. The markup, the API and every assertion were identical — only the colour changed. `drive:theme` now measures the contrast ratio of every text node against the surface behind it. |
 | Tailwind's preflight reset `margin` on `<dialog>`, so every modal rendered in the top-left corner | Green. The component mounted and the API was fine. |
 | `normalizeError` ran twice, so every server error in the UI read "cannot reach the server" | Green. Both layers worked in isolation. |
 | `/tracking/fleet` returned the whole fleet to parents | Green. No test asked what a *parent* received, and the UI filtered client-side. |

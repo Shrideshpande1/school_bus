@@ -126,7 +126,7 @@ export function NotificationsPage() {
 
       {groups.map(([label, group]) => (
         <section key={label} className="space-y-2">
-          <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
             {label}
           </h2>
 
@@ -142,7 +142,7 @@ export function NotificationsPage() {
                     onClick={() => readOne(notification)}
                     className={`flex w-full gap-3 rounded-card px-4 py-3 text-left ring-1 transition-colors ${
                       isRead
-                        ? 'bg-white text-slate-600 ring-slate-200'
+                        ? 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 ring-gray-200 dark:ring-gray-700'
                         : 'bg-brand-50/50 ring-brand-200'
                     }`}
                   >
@@ -152,7 +152,7 @@ export function NotificationsPage() {
                           ? 'bg-status-danger-bg text-status-danger'
                           : notification.priority === 'HIGH'
                             ? 'bg-status-warn-bg text-status-warn'
-                            : 'bg-slate-100 text-slate-500'
+                            : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
                       }`}
                     >
                       <Icon className="size-4" aria-hidden="true" />
@@ -160,7 +160,7 @@ export function NotificationsPage() {
 
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-x-2">
-                        <p className={`text-sm ${isRead ? 'font-medium' : 'font-semibold text-slate-900'}`}>
+                        <p className={`text-sm ${isRead ? 'font-medium' : 'font-semibold text-gray-900 dark:text-gray-100'}`}>
                           {notification.title}
                         </p>
                         {!isRead && (
@@ -168,10 +168,10 @@ export function NotificationsPage() {
                         )}
                       </div>
 
-                      <p className="mt-0.5 text-sm text-slate-600">{notification.body}</p>
+                      <p className="mt-0.5 text-sm text-gray-600 dark:text-gray-300">{notification.body}</p>
 
                       <div className="mt-1 flex flex-wrap items-center gap-2">
-                        <span className="text-xs text-slate-400">
+                        <span className="text-xs text-gray-400 dark:text-gray-500">
                           {formatDistanceToNow(new Date(notification.occurredAt), { addSuffix: true })}
                         </span>
                         {(notification.priority === 'CRITICAL' || notification.priority === 'HIGH') && (

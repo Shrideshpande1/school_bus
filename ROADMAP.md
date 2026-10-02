@@ -210,7 +210,8 @@ Announcements · Complaints · Contact · Transport history*
 | PL-06 | Route-deviation detection behind three gates | ✅ | Detection only; see SC-16 for the handling |
 | PL-07 | Stale-GPS escalation | ✅ | 30s / 2min / 5min, one notice per level · M5 |
 | PL-08 | Notification fan-out on a queue | ✅ | M6 |
-| PL-09 | Seven Playwright browser drivers | ✅ | M6–M9, including `drive:journey`, which builds a school from nothing and writes a defect list rather than stopping at the first failure |
+| PL-13 | Shared design language, light and dark | ✅ | Follows `soft-tracker`'s `UI_GUIDELINES.md` · `docs/UI.md` records the three departures · M9.1 |
+| PL-09 | Eight Playwright browser drivers | ✅ | M6–M9, including `drive:journey`, which builds a school from nothing and writes a defect list rather than stopping at the first failure |
 | PL-10 | **Installable PWA + offline shell** | ⬜ | `frontend/public/` holds one file. The outbox protects writes, not the app shell · M14 |
 | PL-11 | **Web push** | ⬜ | No `web-push`, no VAPID keys, no subscription model · M14 |
 | PL-12 | Public marketing site and SEO | ⛔ | On the deferred list |

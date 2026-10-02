@@ -132,7 +132,7 @@ function OverviewTab() {
       )}
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-slate-700">Tenants</h2>
+        <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Tenants</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard label="Schools" value={schools.total} icon={Building2} />
           <StatCard label="Active" value={schools.active} tone="ok" />
@@ -146,7 +146,7 @@ function OverviewTab() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-slate-700">Usage</h2>
+        <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Usage</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard label="Users" value={usage.users} icon={Users} />
           <StatCard label="Students" value={usage.students} />
@@ -160,7 +160,7 @@ function OverviewTab() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-slate-700">Last 24 hours</h2>
+        <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Last 24 hours</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard
             label="Open emergencies"
@@ -199,7 +199,7 @@ function OverviewTab() {
         </CardBody>
       </Card>
 
-      <p className="text-xs text-slate-400">
+      <p className="text-xs text-gray-400 dark:text-gray-500">
         Generated {formatDistanceToNow(new Date(data.generatedAt), { addSuffix: true })}.
       </p>
     </div>
@@ -235,7 +235,7 @@ function SchoolsTab() {
       key: 'usage',
       header: 'Usage',
       render: (s) => (
-        <span className="text-sm text-slate-600 tabular-nums">
+        <span className="text-sm text-gray-600 dark:text-gray-300 tabular-nums">
           {s.students} students · {s.buses} buses · {s.users} users
         </span>
       ),
@@ -245,7 +245,7 @@ function SchoolsTab() {
       header: 'Joined',
       hideOnMobile: true,
       render: (s) => (
-        <span className="text-slate-700">{format(new Date(s.createdAt), 'MMM yyyy')}</span>
+        <span className="text-gray-700 dark:text-gray-300">{format(new Date(s.createdAt), 'MMM yyyy')}</span>
       ),
     },
     {
@@ -255,7 +255,7 @@ function SchoolsTab() {
         <div className="space-y-1">
           <StatusBadge status={s.status} />
           {s.suspendedReason && (
-            <p className="max-w-[18rem] truncate text-xs text-slate-500" title={s.suspendedReason}>
+            <p className="max-w-[18rem] truncate text-xs text-gray-500 dark:text-gray-400" title={s.suspendedReason}>
               {s.suspendedReason}
             </p>
           )}
@@ -489,8 +489,8 @@ function ErrorsTab() {
       header: 'Error',
       render: (e) => (
         <div className="min-w-0 space-y-1">
-          <p className="truncate font-medium text-slate-900">{e.code ?? `HTTP ${e.statusCode}`}</p>
-          <p className="truncate text-xs text-slate-500" title={e.message}>
+          <p className="truncate font-medium text-gray-900 dark:text-gray-100">{e.code ?? `HTTP ${e.statusCode}`}</p>
+          <p className="truncate text-xs text-gray-500 dark:text-gray-400" title={e.message}>
             {e.message}
           </p>
         </div>
@@ -516,7 +516,7 @@ function ErrorsTab() {
       key: 'when',
       header: 'When',
       render: (e) => (
-        <span className="whitespace-nowrap text-sm text-slate-600">
+        <span className="whitespace-nowrap text-sm text-gray-600 dark:text-gray-300">
           {formatDistanceToNow(new Date(e.occurredAt), { addSuffix: true })}
         </span>
       ),
@@ -660,11 +660,11 @@ function ErrorDetailModal({ errorId, onClose, onResolved }) {
           </dl>
 
           {data.stack && (
-            <details className="rounded-lg bg-slate-50 p-3 ring-1 ring-slate-200">
-              <summary className="cursor-pointer text-sm font-medium text-slate-700">
+            <details className="rounded-lg bg-gray-50 dark:bg-gray-800 p-3 ring-1 ring-gray-200 dark:ring-gray-700">
+              <summary className="cursor-pointer text-sm font-medium text-gray-700 dark:text-gray-300">
                 Stack trace
               </summary>
-              <pre className="mt-2 max-h-64 overflow-auto text-xs leading-relaxed text-slate-600">
+              <pre className="mt-2 max-h-64 overflow-auto text-xs leading-relaxed text-gray-600 dark:text-gray-300">
                 {data.stack}
               </pre>
             </details>
@@ -735,7 +735,7 @@ function SecurityTab() {
             {log.event.replace(/_/g, ' ').toLowerCase()}
           </Badge>
           {log.detail?.authorized && (
-            <p className="text-xs text-slate-500">Authorized platform access</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Authorized platform access</p>
           )}
         </div>
       ),
@@ -770,7 +770,7 @@ function SecurityTab() {
       header: 'Endpoint',
       hideOnMobile: true,
       render: (log) => (
-        <span className="font-mono text-xs text-slate-500">
+        <span className="font-mono text-xs text-gray-500 dark:text-gray-400">
           {`${log.method ?? ''} ${log.endpoint ?? '—'}`.trim()}
         </span>
       ),
@@ -779,7 +779,7 @@ function SecurityTab() {
       key: 'when',
       header: 'When',
       render: (log) => (
-        <span className="whitespace-nowrap text-sm text-slate-600">
+        <span className="whitespace-nowrap text-sm text-gray-600 dark:text-gray-300">
           {formatDistanceToNow(new Date(log.occurredAt), { addSuffix: true })}
         </span>
       ),
@@ -863,8 +863,8 @@ function AuditTab() {
       header: 'Action',
       render: (log) => (
         <div className="space-y-1">
-          <p className="font-medium text-slate-900">{log.action.replace(/_/g, ' ').toLowerCase()}</p>
-          {log.target?.label && <p className="text-xs text-slate-500">{log.target.label}</p>}
+          <p className="font-medium text-gray-900 dark:text-gray-100">{log.action.replace(/_/g, ' ').toLowerCase()}</p>
+          {log.target?.label && <p className="text-xs text-gray-500 dark:text-gray-400">{log.target.label}</p>}
         </div>
       ),
     },
@@ -886,13 +886,13 @@ function AuditTab() {
       key: 'school',
       header: 'School',
       hideOnMobile: true,
-      render: (log) => <span className="text-slate-700">{log.schoolId?.name ?? 'Platform'}</span>,
+      render: (log) => <span className="text-gray-700 dark:text-gray-300">{log.schoolId?.name ?? 'Platform'}</span>,
     },
     {
       key: 'when',
       header: 'When',
       render: (log) => (
-        <span className="whitespace-nowrap text-sm text-slate-600">
+        <span className="whitespace-nowrap text-sm text-gray-600 dark:text-gray-300">
           {format(new Date(log.occurredAt), 'd MMM, HH:mm')}
         </span>
       ),

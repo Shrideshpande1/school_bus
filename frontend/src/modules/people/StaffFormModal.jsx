@@ -239,9 +239,9 @@ export function StaffFormModal({ kind, api, record, title, onClose, onSaved }) {
         )}
 
         {compliance.length > 0 && (
-          <fieldset className="space-y-4 rounded-lg border border-slate-200 p-4">
-            <legend className="px-1 text-sm font-medium text-slate-700">Compliance</legend>
-            <p className="text-xs text-slate-500">
+          <fieldset className="space-y-4 rounded-lg border border-gray-200 dark:border-gray-700 p-4">
+            <legend className="px-1 text-sm font-medium text-gray-700 dark:text-gray-300">Compliance</legend>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
               Leave a date blank if you do not have it yet. An expiry that has passed is flagged on the
               list.
             </p>

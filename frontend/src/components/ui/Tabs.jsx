@@ -51,7 +51,7 @@ export function Tabs({ tabs, value, onChange, label = 'Sections', panelId, class
       aria-label={label}
       onKeyDown={onKeyDown}
       className={clsx(
-        'flex gap-1 overflow-x-auto border-b border-slate-200 pb-px',
+        'flex gap-1 overflow-x-auto border-b border-gray-200 pb-px dark:border-gray-700',
         '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
         className,
       )}
@@ -69,19 +69,21 @@ export function Tabs({ tabs, value, onChange, label = 'Sections', panelId, class
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.value)}
             className={clsx(
-              'shrink-0 whitespace-nowrap rounded-t-lg px-3 py-2 text-sm font-medium transition-colors',
-              'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600',
+              'shrink-0 whitespace-nowrap rounded-t-sm px-3 py-2 text-sm font-medium transition-colors',
+              'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400',
               selected
-                ? 'border-b-2 border-brand-600 text-brand-700'
-                : 'border-b-2 border-transparent text-slate-500 hover:text-slate-800',
+                ? 'border-b-2 border-brand-500 text-brand-600 dark:text-brand-400'
+                : 'border-b-2 border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100',
             )}
           >
             {tab.label}
             {typeof tab.count === 'number' && (
               <span
                 className={clsx(
-                  'ml-2 rounded-full px-1.5 py-0.5 text-xs tabular-nums',
-                  selected ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-slate-500',
+                  'ml-2 rounded-sm px-1.5 py-0.5 text-xs tabular-nums',
+                  selected
+                    ? 'bg-brand-50 text-brand-600 dark:bg-brand-900/30 dark:text-brand-300'
+                    : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400',
                 )}
               >
                 {tab.count}

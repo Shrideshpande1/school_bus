@@ -155,10 +155,10 @@ export function FamilyTrackPage() {
         <CardBody>
           <dl className="space-y-3 text-sm">
             <div className="flex items-start gap-2">
-              <MapPin className="mt-0.5 size-4 shrink-0 text-slate-400" aria-hidden="true" />
+              <MapPin className="mt-0.5 size-4 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
               <div>
-                <dt className="text-xs uppercase tracking-wide text-slate-500">Pickup stop</dt>
-                <dd className="font-medium text-slate-900">
+                <dt className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">Pickup stop</dt>
+                <dd className="font-medium text-gray-900 dark:text-gray-100">
                   {assignment.pickupStopId?.name ?? 'Your assigned stop'}
                 </dd>
               </div>
@@ -166,10 +166,10 @@ export function FamilyTrackPage() {
 
             {bus?.speed != null && bus.health === 'OK' && (
               <div className="flex items-start gap-2">
-                <BusIcon className="mt-0.5 size-4 shrink-0 text-slate-400" aria-hidden="true" />
+                <BusIcon className="mt-0.5 size-4 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
                 <div>
-                  <dt className="text-xs uppercase tracking-wide text-slate-500">Travelling at</dt>
-                  <dd className="font-medium text-slate-900">{Math.round(bus.speed)} km/h</dd>
+                  <dt className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">Travelling at</dt>
+                  <dd className="font-medium text-gray-900 dark:text-gray-100">{Math.round(bus.speed)} km/h</dd>
                 </div>
               </div>
             )}
@@ -180,7 +180,7 @@ export function FamilyTrackPage() {
             few seconds behind, so a bus that appears not to have moved is not
             immediately alarming.
           */}
-          <p className="mt-4 border-t border-slate-200 pt-3 text-xs text-slate-500">
+          <p className="mt-4 border-t border-gray-200 dark:border-gray-700 pt-3 text-xs text-gray-500 dark:text-gray-400">
             Positions update every few seconds. Boarding and drop-off are confirmed by the
             caretaker on the bus, not by the map.
           </p>

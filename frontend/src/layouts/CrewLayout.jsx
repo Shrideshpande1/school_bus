@@ -8,6 +8,7 @@ import { logout } from '../store/authSlice.js';
 import { PERMISSIONS } from '../constants/permissions.js';
 import { roleLabel } from '../constants/roles.js';
 import { IconButton } from '../components/ui/index.js';
+import { ThemeToggle } from '../components/layout/ThemeToggle.jsx';
 import { ToastRegion } from '../components/layout/ToastRegion.jsx';
 
 /**
@@ -38,11 +39,11 @@ export function CrewLayout() {
   const tabs = TABS.filter((t) => !t.permissions || canAny(...t.permissions));
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
-      <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4">
+    <div className="crew-scale flex min-h-screen flex-col bg-[#f5f5f5] dark:bg-gray-900">
+      <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 dark:border-gray-700 dark:bg-gray-800">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-slate-900">{user?.fullName}</p>
-          <p className="truncate text-xs text-slate-500">{roleLabel(user?.role)}</p>
+          <p className="truncate text-sm font-semibold text-gray-900 dark:text-gray-100">{user?.fullName}</p>
+          <p className="truncate text-xs text-gray-500 dark:text-gray-400">{roleLabel(user?.role)}</p>
         </div>
 
         {/*
@@ -57,6 +58,7 @@ export function CrewLayout() {
           SOS
         </NavLink>
 
+        <ThemeToggle />
         <IconButton icon={LogOut} label="Sign out" onClick={() => dispatch(logout())} />
       </header>
 
@@ -67,7 +69,7 @@ export function CrewLayout() {
 
       <nav
         aria-label="Crew sections"
-        className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)]"
+ className="fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white dark:bg-gray-800 pb-[env(safe-area-inset-bottom)] dark:border-gray-700"
       >
         <ul className="mx-auto flex max-w-lg">
           {tabs.map((tab) => (
@@ -79,7 +81,7 @@ export function CrewLayout() {
                   clsx(
                     // 64px tall: comfortably tappable without looking.
                     'flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors',
-                    isActive ? 'text-brand-700' : 'text-slate-500',
+                    isActive ? 'text-brand-600 dark:text-brand-400' : 'text-gray-500 dark:text-gray-400',
                   )
                 }
               >

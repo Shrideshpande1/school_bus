@@ -135,11 +135,11 @@ export function ClassFormModal({ record, onClose, onSaved }) {
           {...register('academicYear')}
         />
 
-        <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
-          <legend className="px-1 text-sm font-medium text-slate-700">Sections</legend>
+        <fieldset className="space-y-3 rounded-lg border border-gray-200 dark:border-gray-700 p-4">
+          <legend className="px-1 text-sm font-medium text-gray-700 dark:text-gray-300">Sections</legend>
 
           {fields.length === 0 && (
-            <p className="text-sm text-slate-500">
+            <p className="text-sm text-gray-500 dark:text-gray-400">
               No sections. A class with none is fine — students simply have no section.
             </p>
           )}

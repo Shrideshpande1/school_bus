@@ -69,7 +69,7 @@ export function OperationsDashboard() {
       ) : (
         <>
           <section className="space-y-3">
-            <h2 className="text-sm font-semibold text-slate-700">Today</h2>
+            <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Today</h2>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <StatCard
                 label="Trips running"
@@ -101,7 +101,7 @@ export function OperationsDashboard() {
 
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-700">Fleet</h2>
+              <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Fleet</h2>
               <Link to="/live" className="text-sm text-brand-700 underline underline-offset-2">
                 Live map
               </Link>
@@ -125,17 +125,17 @@ export function OperationsDashboard() {
               }
             />
             <CardBody className="p-0">
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-gray-100 dark:divide-gray-700">
                 {trips.items.map((trip) => (
                   <li key={trip.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium text-slate-900">
+                      <p className="truncate font-medium text-gray-900 dark:text-gray-100">
                         {trip.fleetNumber ?? 'Bus'}
-                        <span className="ml-2 text-sm font-normal text-slate-500">
+                        <span className="ml-2 text-sm font-normal text-gray-500 dark:text-gray-400">
                           {trip.routeName}
                         </span>
                       </p>
-                      <p className="truncate text-xs text-slate-500">
+                      <p className="truncate text-xs text-gray-500 dark:text-gray-400">
                         {trip.tripType === 'MORNING' ? 'Morning' : 'Afternoon'} · {trip.publicId}
                         {trip.startedAt &&
                           ` · started ${formatDistanceToNow(new Date(trip.startedAt), { addSuffix: true })}`}
@@ -166,7 +166,7 @@ export function OperationsDashboard() {
       )}
 
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-slate-700">School</h2>
+        <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-300">School</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard label="Students" value={totals.students} />
           <StatCard label="Using transport" value={totals.studentsUsingTransport} />

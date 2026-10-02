@@ -79,14 +79,14 @@ export function LoginPage() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
+    <main className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-800 px-4 py-10">
       <div className="w-full max-w-sm space-y-6">
         <div className="space-y-2 text-center">
           <div className="mx-auto flex size-12 items-center justify-center rounded-xl bg-brand-700">
             <Bus className="size-6 text-white" aria-hidden="true" />
           </div>
-          <h1 className="text-xl font-semibold text-slate-900">School Transport Manager</h1>
-          <p className="text-sm text-slate-500">Sign in to continue</p>
+          <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-100">School Transport Manager</h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400">Sign in to continue</p>
         </div>
 
         <Card className="p-6">
@@ -141,9 +141,9 @@ export function LoginPage() {
           {config.googleEnabled && (
             <>
               <div className="my-5 flex items-center gap-3">
-                <span className="h-px flex-1 bg-slate-200" />
-                <span className="text-xs font-medium uppercase tracking-wide text-slate-400">or</span>
-                <span className="h-px flex-1 bg-slate-200" />
+                <span className="h-px flex-1 bg-gray-200 dark:bg-gray-600" />
+                <span className="text-xs font-medium uppercase tracking-wide text-gray-400 dark:text-gray-500">or</span>
+                <span className="h-px flex-1 bg-gray-200 dark:bg-gray-600" />
               </div>
               <GoogleSignInButton
                 clientId={config.googleClientId}
@@ -153,7 +153,7 @@ export function LoginPage() {
           )}
         </Card>
 
-        <p className="text-center text-xs text-slate-500">
+        <p className="text-center text-xs text-gray-500 dark:text-gray-400">
           Trouble signing in? Contact your school office.
         </p>
       </div>

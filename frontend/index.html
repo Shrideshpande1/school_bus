@@ -3,11 +3,33 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#1d4ed8" />
+    <meta name="theme-color" content="#6690f4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#36384c" media="(prefers-color-scheme: dark)" />
     <!-- Authenticated dashboards must never be indexed (docs/PRODUCT.md). -->
     <meta name="robots" content="noindex, nofollow" />
     <title>School Transport Manager</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+
+    <!--
+      Applies the saved theme before the first paint. Without this, every
+      dark-mode load flashes white for as long as React takes to boot, which on
+      a phone on a weak connection is long enough to be unpleasant.
+      Kept in step with resolveInitialTheme() in src/hooks/useTheme.js.
+    -->
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('schoolbus.theme');
+          var dark =
+            stored === 'dark' ||
+            (!stored && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (e) {
+          /* Storage unavailable — fall through to light. */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

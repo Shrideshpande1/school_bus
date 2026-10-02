@@ -7,7 +7,7 @@ boundary. See `CLAUDE.md` for the coding contract and `docs/` for domain detail.
 tracking (context-pack Phases 1–4), complete and verified in a browser.
 Deferred work is listed at the bottom.
 
-**330 tests** — 308 backend, 22 frontend — plus seven Playwright drivers that
+**330 tests** — 308 backend, 22 frontend — plus eight Playwright drivers that
 walk the live application in a real browser. `npm run verify` for the suites;
 `npm run drive*` for the drivers, which need the stack up and seeded.
 
@@ -23,6 +23,7 @@ walk the live application in a real browser. `npm run verify` for the suites;
 | M7 — Trips, people & platform screens | ✅ Done |
 | M8 — Onboarding: schools and accounts | ✅ Done |
 | M9 — Audit: the roadmap, the bug list, and the teacher | ✅ Done |
+| M9.1 — Restyle to the shared design language | ✅ Done |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done
 
@@ -451,6 +452,58 @@ deviation (`B-02`), and changing the school's own settings (`B-05`).
 | Caretaker and driver land on `/crew` | ✅ |
 | Parent lands on `/family` | ✅ |
 | Teacher sees 2 classes of 6, 36 students of 120 | ✅ |
+
+---
+
+## M9.1 — Restyle to the shared design language
+
+The product now follows `soft-tracker`'s `UI_GUIDELINES.md`: periwinkle primary,
+compact desk scale, notched input labels, grey sticky table headings with zebra rows,
+small radii, dark sidebar, 4px gradient scrollbars, Lucide icons, em dashes for empty
+values — and dark mode.
+
+Thirteen kit components and four shells changed; **no screen was touched for styling**.
+Every screen imports from `components/ui/index.js`, so the whole product inherited it.
+That is the payoff of the barrel, and the reason the next restyle will be the same size.
+
+- [x] Tokens rewritten in `styles/index.css` — the reference's palette expressed as
+      Tailwind v4 `@theme` rather than ported to a `tailwind.config.js` v4 no longer reads
+- [x] Notched labels in `Field.jsx`, with the same public API so 31 screens kept working
+- [x] `DataTable` to the reference's table contract, zebra at zero specificity so a row
+      tinted for meaning still wins
+- [x] Dark mode: `useTheme`, a toggle in all three shells, and a pre-paint script
+- [x] A scripted sweep mapped 212 hardcoded `slate-*` utilities to grey with dark
+      counterparts
+- [x] `npm run drive:theme` — a new driver that measures contrast rather than looking
+- [x] Docs: `docs/UI.md`
+
+### Three deliberate departures
+Recorded in `docs/UI.md` so they read as decisions rather than oversights.
+
+**The crew keeps its large targets.** The reference's `text-xs` and ~26px controls are
+right for a desk. A caretaker marks children aboard a moving bus one-handed; `CLAUDE.md`
+requires that interface to minimise interaction, and 26px is not something you hit
+reliably over a speed bump. `.crew-scale` restores 48px minimums. Colours and chrome
+adopted; density not.
+
+**The status palette stays ours.** Status here means a child boarded or a bus is off
+route — tuned for a phone screen in daylight and always paired with a label and an icon.
+The reference's `CHART_COLORS` are adopted separately, for charts.
+
+**Tables keep pagination.** The look is adopted in full; infinite scroll is not. The
+office reads these lists by page.
+
+### Bugs caught
+| Issue | Why it mattered |
+|---|---|
+| Dark mode made the Route and Seats columns unreadable | Screens that hardcoded `text-slate-600` had no dark counterpart. Found by looking at a screenshot, which is the only way it *can* be found — the markup, the API and every assertion were unchanged. That is what `drive:theme` now automates, by measuring contrast rather than trusting the eye. |
+| A JSX comment placed inside `{footer && (…)}` | Two siblings in an expression that allows one. A parse error, caught immediately — but the kind of edit a scripted replacement makes easy. |
+| The dedupe pass ate the indentation on five lines | `re.sub(r"  +", " ")` does not know the difference between a double space and a four-space indent. Lint did not care; a reader would. |
+
+### Verified
+`npm run drive:theme` — the toggle applies, sets `color-scheme`, survives a reload, and
+**all ten desk screens clear WCAG AA in dark mode**. `drive`, `drive:admin`, `drive:crew`
+and `drive:journey` all still pass, the last with the same four findings and no new ones.
 
 ---
 

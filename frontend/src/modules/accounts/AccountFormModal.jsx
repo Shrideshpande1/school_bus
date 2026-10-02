@@ -230,9 +230,9 @@ function ChildPicker({ value, onChange }) {
   };
 
   return (
-    <fieldset className="space-y-3 rounded-lg border border-slate-200 p-4">
-      <legend className="px-1 text-sm font-medium text-slate-700">Children</legend>
-      <p className="text-xs text-slate-500">
+    <fieldset className="space-y-3 rounded-lg border border-gray-200 dark:border-gray-700 p-4">
+      <legend className="px-1 text-sm font-medium text-gray-700 dark:text-gray-300">Children</legend>
+      <p className="text-xs text-gray-500 dark:text-gray-400">
         This is what decides whose bus they can watch. A parent with none linked sees nothing and
         receives no boarding notification.
       </p>
@@ -265,18 +265,18 @@ function ChildPicker({ value, onChange }) {
       />
 
       {results.length > 0 && (
-        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+        <ul className="divide-y divide-gray-100 dark:divide-gray-700 rounded-lg border border-gray-200 dark:border-gray-700">
           {results.map((student) => (
             <li key={student._id}>
               <button
                 type="button"
                 onClick={() => add(student)}
-                className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-slate-50"
+                className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-gray-50 dark:bg-gray-800"
               >
-                <span className="font-medium text-slate-900">
+                <span className="font-medium text-gray-900 dark:text-gray-100">
                   {`${student.firstName} ${student.lastName ?? ''}`.trim()}
                 </span>
-                <span className="font-mono text-xs text-slate-500">{student.admissionNumber}</span>
+                <span className="font-mono text-xs text-gray-500 dark:text-gray-400">{student.admissionNumber}</span>
               </button>
             </li>
           ))}

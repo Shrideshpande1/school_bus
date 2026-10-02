@@ -7,6 +7,7 @@ import { useAuth } from '../hooks/useAuth.js';
 import { useLiveNotifications } from '../hooks/useLiveNotifications.js';
 import { logout } from '../store/authSlice.js';
 import { IconButton } from '../components/ui/index.js';
+import { ThemeToggle } from '../components/layout/ThemeToggle.jsx';
 import { ToastRegion } from '../components/layout/ToastRegion.jsx';
 
 /**
@@ -35,14 +36,17 @@ export function ParentLayout() {
   const { unread } = useLiveNotifications();
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-[#f5f5f5] dark:bg-gray-900">
       <a href="#main" className="skip-link">Skip to content</a>
 
-      <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4">
+      <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 dark:border-gray-700 dark:bg-gray-800">
         <Bus className="size-5 shrink-0 text-brand-700" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-slate-900">{user?.school?.name ?? 'School transport'}</p>
+          <p className="truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
+            {user?.school?.name ?? 'School transport'}
+          </p>
         </div>
+        <ThemeToggle />
         <IconButton icon={LogOut} label="Sign out" onClick={() => dispatch(logout())} />
       </header>
 
@@ -52,7 +56,7 @@ export function ParentLayout() {
 
       <nav
         aria-label="Sections"
-        className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] sm:hidden"
+ className="fixed inset-x-0 bottom-0 z-20 border-t border-gray-200 bg-white dark:bg-gray-800 pb-[env(safe-area-inset-bottom)] sm:hidden dark:border-gray-700"
       >
         <ul className="flex">
           {TABS.map((tab) => (
@@ -63,7 +67,7 @@ export function ParentLayout() {
                 className={({ isActive }) =>
                   clsx(
                     'flex h-14 flex-col items-center justify-center gap-0.5 text-xs font-medium',
-                    isActive ? 'text-brand-700' : 'text-slate-500',
+                    isActive ? 'text-brand-600 dark:text-brand-400' : 'text-gray-500 dark:text-gray-400',
                   )
                 }
               >

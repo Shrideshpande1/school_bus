@@ -56,7 +56,7 @@ export function BusesPage() {
         bus.ownershipType === 'CONTRACTOR' ? (
           <NameCell title={bus.contractorId?.name ?? 'Contractor'} subtitle="Contractor" />
         ) : (
-          <span className="text-slate-600">School</span>
+          <span className="text-gray-600 dark:text-gray-300">School</span>
         ),
     },
     {
@@ -65,15 +65,15 @@ export function BusesPage() {
       hideOnMobile: true,
       render: (bus) =>
         bus.defaultRouteId ? (
-          <span className="text-slate-700">{bus.defaultRouteId.name}</span>
+          <span className="text-gray-700 dark:text-gray-300">{bus.defaultRouteId.name}</span>
         ) : (
-          <span className="text-slate-400">Not assigned</span>
+          <span className="text-gray-400 dark:text-gray-500">Not assigned</span>
         ),
     },
     {
       key: 'capacity',
       header: 'Seats',
-      render: (bus) => <span className="tabular-nums text-slate-700">{bus.capacity}</span>,
+      render: (bus) => <span className="tabular-nums text-gray-700 dark:text-gray-300">{bus.capacity}</span>,
     },
     { key: 'status', header: 'Status', render: (bus) => <StatusBadge status={bus.status} /> },
     {
@@ -153,7 +153,7 @@ export function FleetCapacityList({ capacity = [] }) {
   if (capacity.length === 0) return null;
 
   return (
-    <ul className="divide-y divide-slate-100">
+    <ul className="divide-y divide-gray-100 dark:divide-gray-700">
       {capacity.map((bus) => {
         const ratio = bus.capacity > 0 ? bus.assigned / bus.capacity : 0;
         // Only flag what needs attention; a half-empty bus is not news.
@@ -161,8 +161,8 @@ export function FleetCapacityList({ capacity = [] }) {
 
         return (
           <li key={bus.busId} className="flex items-center gap-3 px-4 py-2.5">
-            <BusIcon className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate font-medium text-slate-900">{bus.fleetNumber}</span>
+            <BusIcon className="size-4 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate font-medium text-gray-900 dark:text-gray-100">{bus.fleetNumber}</span>
             <Badge tone={tone}>
               {bus.assigned}/{bus.capacity} seats
             </Badge>

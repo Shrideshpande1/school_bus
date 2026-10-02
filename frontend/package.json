@@ -21,7 +21,8 @@
     "drive:notifications": "node scripts/drive-notifications.mjs",
     "drive:admin": "node scripts/drive-admin-screens.mjs",
     "drive:onboarding": "node scripts/drive-onboarding.mjs",
-    "drive:journey": "node scripts/drive-full-journey.mjs"
+    "drive:journey": "node scripts/drive-full-journey.mjs",
+    "drive:theme": "node scripts/drive-theme.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

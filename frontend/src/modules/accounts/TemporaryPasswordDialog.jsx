@@ -45,8 +45,8 @@ export function TemporaryPasswordDialog({ title, name, email, password, onClose 
             <KeyRound className="size-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="font-medium text-slate-900">{name}</p>
-            <p className="truncate text-sm text-slate-500">{email}</p>
+            <p className="font-medium text-gray-900 dark:text-gray-100">{name}</p>
+            <p className="truncate text-sm text-gray-500 dark:text-gray-400">{email}</p>
           </div>
         </div>
 
@@ -56,11 +56,11 @@ export function TemporaryPasswordDialog({ title, name, email, password, onClose 
         </Alert>
 
         <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
             Temporary password
           </p>
           <div className="flex items-center gap-2">
-            <code className="flex-1 select-all rounded-lg bg-slate-100 px-3 py-2 font-mono text-base tracking-wider text-slate-900">
+            <code className="flex-1 select-all rounded-lg bg-gray-100 dark:bg-gray-700 px-3 py-2 font-mono text-base tracking-wider text-gray-900 dark:text-gray-100">
               {password}
             </code>
             <Button
@@ -74,7 +74,7 @@ export function TemporaryPasswordDialog({ title, name, email, password, onClose 
           </div>
         </div>
 
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-gray-500 dark:text-gray-400">
           They will be asked to choose their own password the first time they sign in, and cannot use
           the account until they have.
         </p>

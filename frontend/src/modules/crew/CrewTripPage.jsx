@@ -137,13 +137,13 @@ export function CrewTripPage() {
         <CardBody>
           <dl className="grid grid-cols-4 gap-2 text-center">
             {[
-              ['Expected', trip.counts.expected, 'text-slate-900'],
+              ['Expected', trip.counts.expected, 'text-gray-900 dark:text-gray-100'],
               ['On board', trip.counts.boarded, 'text-status-ok'],
               ['Dropped', trip.counts.offboarded, 'text-brand-700'],
               ['Absent', trip.counts.absent, 'text-status-warn'],
             ].map(([label, value, tone]) => (
               <div key={label}>
-                <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
+                <dt className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</dt>
                 <dd className={`text-2xl font-semibold tabular-nums ${tone}`}>{value}</dd>
               </div>
             ))}
@@ -215,18 +215,18 @@ export function CrewTripPage() {
         <Card>
           <CardHeader title="Stops" />
           <CardBody className="p-0">
-            <ol className="divide-y divide-slate-100">
+            <ol className="divide-y divide-gray-100 dark:divide-gray-700">
               {trip.stops.map((stop) => (
                 <li key={stop._id} className="flex items-center gap-3 px-4 py-3">
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold tabular-nums text-slate-600">
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-gray-100 dark:bg-gray-700 text-xs font-semibold tabular-nums text-gray-600 dark:text-gray-300">
                     {stop.sequence}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-slate-900">{stop.name}</p>
-                    {stop.landmark && <p className="truncate text-xs text-slate-500">{stop.landmark}</p>}
+                    <p className="truncate font-medium text-gray-900 dark:text-gray-100">{stop.name}</p>
+                    {stop.landmark && <p className="truncate text-xs text-gray-500 dark:text-gray-400">{stop.landmark}</p>}
                   </div>
                   {(trip.tripType === 'MORNING' ? stop.morningArrivalTime : stop.afternoonArrivalTime) && (
-                    <span className="shrink-0 text-sm tabular-nums text-slate-500">
+                    <span className="shrink-0 text-sm tabular-nums text-gray-500 dark:text-gray-400">
                       {trip.tripType === 'MORNING' ? stop.morningArrivalTime : stop.afternoonArrivalTime}
                     </span>
                   )}
@@ -289,7 +289,7 @@ function GpsStatus({ position }) {
   }
 
   return (
-    <div className="flex items-center gap-2 px-1 text-xs text-slate-500">
+    <div className="flex items-center gap-2 px-1 text-xs text-gray-500 dark:text-gray-400">
       <Satellite className="size-3.5 text-status-ok" aria-hidden="true" />
       <span>GPS good · accuracy {Math.round(position.accuracy)} m</span>
     </div>
