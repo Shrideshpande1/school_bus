@@ -227,8 +227,8 @@ async function main() {
   log('\nTrying to end the trip with students on board…');
   await page.goto(`${APP}/crew`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'End trip' }).click();
-  await page.waitForSelector('dialog[open]', { timeout: 5000 });
-  await page.locator('dialog[open]').getByRole('button', { name: 'End trip' }).click();
+  await page.waitForSelector('[role="dialog"], dialog[open]', { timeout: 5000 });
+  await page.locator('[role="dialog"], dialog[open]').getByRole('button', { name: 'End trip' }).click();
   await page.waitForTimeout(2500);
 
   const body = await page.locator('body').textContent();

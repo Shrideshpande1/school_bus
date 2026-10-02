@@ -169,7 +169,7 @@ export function AppLayout({ navigation = [], title }) {
           </div>
         </header>
 
-        <main id="main" className="mx-auto max-w-7xl px-4 py-6">
+        <main id="main" className="mx-auto max-w-[1400px] px-4 py-4">
           <Outlet />
         </main>
       </div>

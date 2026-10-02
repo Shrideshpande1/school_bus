@@ -7,7 +7,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { classes as classesApi } from '../../api/resources.js';
 import { useMutation } from '../../hooks/useResource.js';
 import { addToast } from '../../store/uiSlice.js';
-import { Alert, Button, IconButton, Input, Modal } from '../../components/ui/index.js';
+import { Alert, Button, Drawer, IconButton, Input } from '../../components/ui/index.js';
 
 /**
  * A class and its sections.
@@ -88,7 +88,7 @@ export function ClassFormModal({ record, onClose, onSaved }) {
   };
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title={isEdit ? `Edit ${record.name}` : 'Add a class'}
@@ -188,7 +188,7 @@ export function ClassFormModal({ record, onClose, onSaved }) {
           </Button>
         </fieldset>
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 

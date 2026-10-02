@@ -128,6 +128,29 @@
   }
 
   /**
+   * Native dropdown lists.
+   *
+   * A `<select>` draws its own popup, and the browser paints `<option>` rows
+   * from the *select's* background — which is transparent here, because the
+   * notched shell owns the border and the fill. In light mode the fallback is
+   * white and nobody notices; in dark mode the option list came out as dark
+   * text on a dark popup and was unreadable.
+   *
+   * `color-scheme` alone does not fix it once a page has set its own
+   * background, so the colours are stated here. This is the only place in the
+   * stylesheet that reaches into an element the app does not render itself.
+   */
+  .dark select {
+    background-color: var(--color-gray-700);
+    color: var(--color-gray-100);
+  }
+  .dark select option,
+  .dark select optgroup {
+    background-color: var(--color-gray-700);
+    color: var(--color-gray-100);
+  }
+
+  /**
    * The 4px gradient scrollbar from the reference.
    *
    * Firefox gets the standard two-property form; it cannot render a gradient
@@ -148,6 +171,15 @@
   ::-webkit-scrollbar-thumb {
     background: linear-gradient(180deg, #02caff, #10b981);
     border-radius: 2px;
+  }
+}
+
+@keyframes slideInRight {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
   }
 }
 

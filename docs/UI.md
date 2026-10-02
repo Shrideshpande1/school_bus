@@ -27,7 +27,9 @@ too. A screen reaching for a raw colour is how the product drifts.
 | **Badges** | `rounded-sm`, Title Case, never a raw enum |
 | **Empty values** | an em dash, never a blank cell |
 | **Stat cards** | uppercase letter-spaced label, `text-2xl` value, toned icon chip |
-| **Modals** | footer right-aligned, cancel to the left of the primary action |
+| **Drawers** | forms and detail panels slide in from the right, leaving the list behind them visible |
+| **Modals** | kept for confirmations and one-time handovers — small, centred, read-and-dismiss |
+| **Tables** | search, three-state sorting, refresh, truncation with a hover tooltip |
 | **Scrollbars** | 4px, cyan-to-emerald gradient thumb |
 | **Icons** | Lucide only, `aria-hidden` when decorative |
 | **Dark mode** | class-based on `<html>`, toggled and persisted |
@@ -58,6 +60,41 @@ staff who read these lists read them by page. The *look* is adopted in full; the
 mechanism is not. Revisit when a list gets long enough that paging through it is
 the slow part.
 
+## Drawers versus modals
+
+A form or a detail panel is a **drawer**: it slides in from the right and leaves
+the list behind it visible, so an administrator editing a bus can still see the
+fleet they are editing it against, and a long form has room without becoming a
+scrolling box floating in the middle of the screen.
+
+A **confirmation** stays a modal. The reference is explicit that those are `sm`
+or `md` and centred, and the shape is the point — a destructive action should
+interrupt, not slide in beside the thing it is about to destroy. The one-time
+password handover stays a modal for the same reason: it must be read and
+dismissed, not left open at the edge of the screen.
+
+`Drawer` is built on a portal rather than the native `<dialog>` the modals use.
+`<dialog>` gives focus trapping and inertness for free, but it centres itself in
+the top layer and cannot be slid in from an edge without fighting the browser's
+own positioning. So the three things it was providing are implemented
+deliberately: Escape bound on the document (so it works before anything inside
+is focused), focus moved in on open and **returned on close** (without the
+second half, closing drops a keyboard user at the top of the page), and a
+*counted* scroll lock, because drawers stack and the last to unmount must not
+unlock the page while another is open.
+
+## Tables
+
+Beyond the look: a search box, **three-state sorting** (`name` → `-name` →
+unsorted, which is what a third click should do), a refresh control, and
+`title` on every truncated cell so a clipped value is still reachable.
+
+Sorting is **server-side**. The repositories allowlist which fields may be
+sorted — an unchecked `sort` lets a caller order by a field they cannot read and
+infer its values from the ordering — so a column opts in with `sortKey` and the
+table reports intent rather than reordering rows it has. `aria-sort` announces
+the direction, which an arrow glyph alone does not.
+
 ## Dark mode
 
 Toggled on `<html>`, per the reference's §12 — the OS preference is the starting
@@ -74,6 +111,12 @@ Two implementation details worth keeping:
   keep the two in step.
 - **`colorScheme` is set alongside the class**, so native scrollbars and form
   controls follow. Without it they stay light on a dark page.
+- **`<option>` colours are stated explicitly** in `index.css`. A `<select>` draws
+  its own popup and the browser paints option rows from the *select's*
+  background — which is transparent here, because the notched shell owns the
+  fill. In light mode the fallback is white and nobody notices; in dark mode the
+  list came out dark-on-dark and was unreadable. `color-scheme` alone does not
+  fix it once a page sets its own background.
 
 The OS preference is followed only while the user has made no choice of their
 own. Once they have, a system change must not override it — that is the

@@ -16,7 +16,7 @@ import {
   Button,
   DataTable,
   Input,
-  Modal,
+  Drawer,
   NameCell,
   PageHeader,
   RowActions,
@@ -44,11 +44,13 @@ export function ContractorsPage() {
     (query) => contractorsApi.list({ ...query, q: debouncedSearch }),
     [debouncedSearch],
   );
-  const { items, meta, loading, error, isEmpty, setPage, reload } = useList(fetcher);
+  const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
+    useList(fetcher);
 
   const columns = [
     {
       key: 'name',
+      sortKey: 'name',
       header: 'Contractor',
       render: (c) => <NameCell title={c.name} subtitle={c.legalName} />,
     },
@@ -59,6 +61,7 @@ export function ContractorsPage() {
     },
     {
       key: 'contract',
+      sortKey: 'contractEndsOn',
       header: 'Contract ends',
       hideOnMobile: true,
       render: (c) =>
@@ -90,7 +93,7 @@ export function ContractorsPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Contractors"
         description="Transport vendors operating buses for this school"
@@ -111,6 +114,10 @@ export function ContractorsPage() {
         error={error}
         isEmpty={isEmpty}
         onPage={setPage}
+        sort={query.sort}
+        onSort={(next) => setFilter({ sort: next })}
+        onRefresh={reload}
+        refreshing={loading}
         onRetry={reload}
         onSearch={setSearch}
         searchValue={search}
@@ -185,7 +192,7 @@ function ContractorFormModal({ contractor, onClose, onSaved }) {
   };
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title={isEdit ? `Edit ${contractor.name}` : 'Add a contractor'}
@@ -237,7 +244,7 @@ function ContractorFormModal({ contractor, onClose, onSaved }) {
           />
         </div>
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 

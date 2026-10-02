@@ -28,7 +28,7 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
-  Modal,
+  Drawer,
   PageHeader,
   StatCard,
   Textarea,
@@ -81,7 +81,7 @@ export function SafetyPage() {
   const offline = data?.offlineDevices ?? [];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader title="Safety" description="Emergencies, devices and anything needing attention" />
 
       {/*
@@ -277,7 +277,7 @@ function ResolveModal({ emergency, onClose, onResolved }) {
   );
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title="Resolve this emergency"
@@ -312,7 +312,7 @@ function ResolveModal({ emergency, onClose, onResolved }) {
           placeholder="e.g. Child felt unwell, parent collected them at Latur Market, trip continued."
         />
       </div>
-    </Modal>
+    </Drawer>
   );
 }
 

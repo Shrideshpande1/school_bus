@@ -7,7 +7,7 @@ import { useDispatch } from 'react-redux';
 import { buses as busesApi, contractors as contractorsApi, routes as routesApi } from '../../api/resources.js';
 import { useMutation } from '../../hooks/useResource.js';
 import { addToast } from '../../store/uiSlice.js';
-import { Alert, Button, Input, Modal, Select } from '../../components/ui/index.js';
+import { Alert, Button, Drawer, Input, Select } from '../../components/ui/index.js';
 
 /**
  * Create or edit a bus.
@@ -121,7 +121,7 @@ export function BusFormModal({ bus, onClose, onSaved }) {
   };
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title={isEdit ? `Edit ${bus.fleetNumber}` : 'Add a bus'}
@@ -228,7 +228,7 @@ export function BusFormModal({ bus, onClose, onSaved }) {
           />
         </div>
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 

@@ -34,7 +34,7 @@ export function LoadingState({ label = 'Loading…', className }) {
   return (
     <div
       className={clsx(
-        'flex flex-col items-center justify-center gap-3 py-12 text-gray-500 dark:text-gray-400',
+        'flex flex-col items-center justify-center gap-3 py-10 text-gray-500 dark:text-gray-400',
         className,
       )}
     >
@@ -46,7 +46,7 @@ export function LoadingState({ label = 'Loading…', className }) {
 
 export function EmptyState({ icon: Icon = Inbox, title, description, action, className }) {
   return (
-    <div className={clsx('flex flex-col items-center justify-center gap-3 px-6 py-12 text-center', className)}>
+    <div className={clsx('flex flex-col items-center justify-center gap-3 px-6 py-10 text-center', className)}>
       <div className="rounded-sm bg-gray-100 p-3 dark:bg-gray-700">
         <Icon className="size-6 text-gray-400" aria-hidden="true" />
       </div>

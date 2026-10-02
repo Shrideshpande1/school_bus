@@ -102,7 +102,7 @@ export function PeoplePage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader title="People" description="Crew, teaching staff, classes and families" />
 
       <Tabs tabs={tabs} value={active} onChange={setTab} label="Directories" panelId={PANEL_ID} />
@@ -229,7 +229,8 @@ function StaffTab({
   const debouncedSearch = useDebounced(search);
 
   const fetcher = useCallback((query) => api.list({ ...query, q: debouncedSearch }), [api, debouncedSearch]);
-  const { items, meta, loading, error, isEmpty, setPage, reload } = useList(fetcher);
+  const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
+    useList(fetcher);
 
   const addButton = can(permissions.create) && (
     <Button icon={Plus} onClick={() => setEditing({})}>
@@ -310,6 +311,10 @@ function StaffTab({
         error={error}
         isEmpty={isEmpty}
         onPage={setPage}
+        sort={query.sort}
+        onSort={(next) => setFilter({ sort: next })}
+        onRefresh={reload}
+        refreshing={loading}
         onRetry={reload}
         onSearch={setSearch}
         searchValue={search}
@@ -373,7 +378,8 @@ function ClassesTab() {
     (query) => classesApi.list({ ...query, q: debouncedSearch, sort: 'level' }),
     [debouncedSearch],
   );
-  const { items, meta, loading, error, isEmpty, setPage, reload } = useList(fetcher);
+  const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
+    useList(fetcher);
 
   const addButton = can(P.CLASS_CREATE) && (
     <Button icon={Plus} onClick={() => setEditing({})}>
@@ -448,6 +454,10 @@ function ClassesTab() {
         error={error}
         isEmpty={isEmpty}
         onPage={setPage}
+        sort={query.sort}
+        onSort={(next) => setFilter({ sort: next })}
+        onRefresh={reload}
+        refreshing={loading}
         onRetry={reload}
         onSearch={setSearch}
         searchValue={search}
@@ -493,7 +503,8 @@ function ParentsTab() {
   const debouncedSearch = useDebounced(search);
 
   const fetcher = useCallback((query) => parentsApi.list({ ...query, q: debouncedSearch }), [debouncedSearch]);
-  const { items, meta, loading, error, isEmpty, setPage, reload } = useList(fetcher);
+  const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
+    useList(fetcher);
 
   const addButton = can(P.USER_CREATE) && (
     <Button icon={Plus} onClick={() => setEditing({})}>
@@ -602,6 +613,10 @@ function ParentsTab() {
         error={error}
         isEmpty={isEmpty}
         onPage={setPage}
+        sort={query.sort}
+        onSort={(next) => setFilter({ sort: next })}
+        onRefresh={reload}
+        refreshing={loading}
         onRetry={reload}
         onSearch={setSearch}
         searchValue={search}

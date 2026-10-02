@@ -49,7 +49,7 @@ export function OperationsDashboard() {
   const nothingToday = trips.total === 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title={`Good ${partOfDay()}, ${user?.firstName ?? ''}`.trim()}
         description={user?.school?.name}

@@ -8,7 +8,7 @@ import { users as usersApi, students as studentsApi } from '../../api/resources.
 import { useMutation, useDebounced } from '../../hooks/useResource.js';
 import { addToast } from '../../store/uiSlice.js';
 import { ROLE_LABELS } from '../../constants/roles.js';
-import { Alert, Badge, Button, Input, Modal, Select } from '../../components/ui/index.js';
+import { Alert, Badge, Button, Drawer, Input, Select } from '../../components/ui/index.js';
 
 /**
  * Create or edit a sign-in account.
@@ -113,7 +113,7 @@ export function AccountFormModal({
   };
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title={
@@ -177,7 +177,7 @@ export function AccountFormModal({
           </Alert>
         )}
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 

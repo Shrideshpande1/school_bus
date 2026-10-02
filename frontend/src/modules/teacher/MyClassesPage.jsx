@@ -42,7 +42,7 @@ export function MyClassesPage() {
 
   if (classes.length === 0) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-4">
         <PageHeader title="My classes" description={user?.school?.name} />
         <Card>
           <EmptyState
@@ -65,7 +65,7 @@ export function MyClassesPage() {
   const travelling = current.students.filter((s) => s.usesTransport);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="My classes"
         description={`${classes.length} class${classes.length === 1 ? '' : 'es'} · ${user?.school?.name ?? ''}`}

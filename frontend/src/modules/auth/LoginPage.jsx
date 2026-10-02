@@ -80,7 +80,7 @@ export function LoginPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-gray-800 px-4 py-10">
-      <div className="w-full max-w-sm space-y-6">
+      <div className="w-full max-w-sm space-y-4">
         <div className="space-y-2 text-center">
           <div className="mx-auto flex size-12 items-center justify-center rounded-xl bg-brand-700">
             <Bus className="size-6 text-white" aria-hidden="true" />

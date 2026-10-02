@@ -131,9 +131,9 @@ async function main() {
     await page.waitForTimeout(500);
 
     await page.getByRole('button', { name: /add school/i }).first().click();
-    await page.waitForSelector('dialog[open]', { timeout: 5000 });
+    await page.waitForSelector('[role="dialog"], dialog[open]', { timeout: 5000 });
 
-    const form = page.locator('dialog[open]');
+    const form = page.locator('[role="dialog"], dialog[open]');
     await form.getByLabel('School name').fill(SCHOOL);
     await form.getByLabel('Short name').fill(SLUG);
     await form.getByLabel('First name').fill('Head');
@@ -142,7 +142,7 @@ async function main() {
     await form.getByRole('button', { name: /create school/i }).click();
 
     await page.waitForSelector('dialog[open] code', { timeout: 10_000 });
-    headPassword = (await page.locator('dialog[open] code').first().innerText()).trim();
+    headPassword = (await page.locator('[role="dialog"] code, dialog[open] code').first().innerText()).trim();
     await page.getByRole('button', { name: /passed this on/i }).click();
     pass(`school created, temporary password issued`);
     await shot('01-school-created');
@@ -188,9 +188,9 @@ async function main() {
     if (!(await expectAction(page, 'Contractors', /add contractor/i, 'contractors'))) return;
 
     await page.getByRole('button', { name: /add contractor/i }).first().click();
-    await page.waitForSelector('dialog[open]', { timeout: 5000 });
-    await page.locator('dialog[open]').getByLabel('Name').first().fill('Journey Transport');
-    await page.locator('dialog[open]').getByRole('button', { name: /add contractor/i }).click();
+    await page.waitForSelector('[role="dialog"], dialog[open]', { timeout: 5000 });
+    await page.locator('[role="dialog"], dialog[open]').getByLabel('Name').first().fill('Journey Transport');
+    await page.locator('[role="dialog"], dialog[open]').getByRole('button', { name: /add contractor/i }).click();
     await page.waitForTimeout(900);
     pass('contractor created');
   });
@@ -200,8 +200,8 @@ async function main() {
     if (!(await expectAction(page, 'Buses', /add bus/i, 'buses'))) return;
 
     await page.getByRole('button', { name: /add bus/i }).first().click();
-    await page.waitForSelector('dialog[open]', { timeout: 5000 });
-    const f = page.locator('dialog[open]');
+    await page.waitForSelector('[role="dialog"], dialog[open]', { timeout: 5000 });
+    const f = page.locator('[role="dialog"], dialog[open]');
     await f.getByLabel('Fleet number').fill('JRN-001');
     await f.getByLabel('Registration number').fill(`MH-24-ZZ-${stamp.slice(-4)}`);
     await f.getByLabel('Chassis number').fill(`CH-${stamp}`);

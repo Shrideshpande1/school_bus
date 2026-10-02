@@ -31,11 +31,13 @@ export function BusesPage() {
   const debouncedSearch = useDebounced(search);
 
   const fetcher = useCallback((query) => busesApi.list({ ...query, q: debouncedSearch }), [debouncedSearch]);
-  const { items, meta, loading, error, isEmpty, setPage, reload } = useList(fetcher);
+  const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
+    useList(fetcher);
 
   const columns = [
     {
       key: 'bus',
+      sortKey: 'fleetNumber',
       header: 'Bus',
       render: (bus) => (
         <NameCell
@@ -46,6 +48,7 @@ export function BusesPage() {
     },
     {
       key: 'registration',
+      sortKey: 'registrationNumber',
       header: 'Registration',
       render: (bus) => <span className="font-mono text-sm">{bus.registrationNumber}</span>,
     },
@@ -72,6 +75,7 @@ export function BusesPage() {
     },
     {
       key: 'capacity',
+      sortKey: 'capacity',
       header: 'Seats',
       render: (bus) => <span className="tabular-nums text-gray-700 dark:text-gray-300">{bus.capacity}</span>,
     },
@@ -93,7 +97,7 @@ export function BusesPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Buses"
         description="School-owned and contracted vehicles"
@@ -114,6 +118,10 @@ export function BusesPage() {
         error={error}
         isEmpty={isEmpty}
         onPage={setPage}
+        sort={query.sort}
+        onSort={(next) => setFilter({ sort: next })}
+        onRefresh={reload}
+        refreshing={loading}
         onRetry={reload}
         onSearch={setSearch}
         searchValue={search}

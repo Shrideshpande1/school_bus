@@ -134,11 +134,11 @@ async function main() {
   log('\nOpening the bus form…');
   await page.goto(`${APP}/buses`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Add bus' }).first().click();
-  await page.waitForSelector('dialog[open]', { timeout: 5000 });
+  await page.waitForSelector('[role="dialog"], dialog[open]', { timeout: 5000 });
   await shot('07-bus-form');
 
   // The ownership rule: choosing a contractor must reveal the contractor field.
-  const form = page.locator('dialog[open]');
+  const form = page.locator('[role="dialog"], dialog[open]');
 
   const contractorVisibleBefore = await form.getByLabel('Contractor').isVisible().catch(() => false);
   await form.getByLabel('Operated by').selectOption('CONTRACTOR');
@@ -157,7 +157,7 @@ async function main() {
   await form.getByRole('button', { name: 'Add bus' }).click();
   await page.waitForTimeout(400);
 
-  const errorCount = await page.locator('dialog[open] [role="alert"]').count();
+  const errorCount = await page.locator('[role="dialog"] [role="alert"], dialog[open] [role="alert"]').count();
   log(`  validation messages shown on empty submit: ${errorCount}`);
   if (errorCount === 0) problems.push('bus form: empty submit produced no validation message');
   await shot('09-bus-form-validation');

@@ -24,7 +24,7 @@ import {
   IconButton,
   Input,
   LoadingState,
-  Modal,
+  Drawer,
   NameCell,
   PageHeader,
   RowActions,
@@ -111,7 +111,7 @@ export function RoutesPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Routes & stops"
         description="Where each bus runs, and where it picks children up"
@@ -215,7 +215,7 @@ function RouteStopsPanel({ routeId, onBack }) {
   if (error) return <ErrorState error={error} onRetry={reload} />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title={route.name}
         description={[route.code, route.area].filter(Boolean).join(' · ')}
@@ -374,7 +374,7 @@ function RouteFormModal({ route, onClose, onSaved }) {
   };
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title={isEdit ? `Edit ${route.name}` : 'Add a route'}
@@ -427,7 +427,7 @@ function RouteFormModal({ route, onClose, onSaved }) {
           {...register('corridorMeters')}
         />
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 
@@ -462,7 +462,7 @@ function StopFormModal({ routeId, nextSequence, onClose, onSaved }) {
   };
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title="Add a stop"
@@ -536,7 +536,7 @@ function StopFormModal({ routeId, nextSequence, onClose, onSaved }) {
           />
         </div>
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 

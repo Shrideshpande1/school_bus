@@ -20,7 +20,7 @@ import {
   ErrorState,
   IdCell,
   LoadingState,
-  Modal,
+  Drawer,
   NameCell,
   PageHeader,
   RowActions,
@@ -79,7 +79,7 @@ export function PlatformPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader title="Platform" description="Every school on this installation" />
 
       <Tabs tabs={tabs} value={active} onChange={setTab} label="Platform sections" panelId={PANEL_ID} />
@@ -115,7 +115,7 @@ function OverviewTab() {
   const refreshReuse = health.securityEventsLast24h?.REFRESH_REUSE_DETECTED ?? 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {health.unresolvedSeriousErrors > 0 && (
         <Alert
           variant="error"
@@ -223,7 +223,8 @@ function SchoolsTab() {
     (query) => platformApi.schools({ ...query, q: debouncedSearch, status: status || undefined }),
     [debouncedSearch, status],
   );
-  const { items, meta, loading, error, isEmpty, setPage, reload } = useList(fetcher);
+  const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
+    useList(fetcher);
 
   const columns = [
     {
@@ -314,6 +315,10 @@ function SchoolsTab() {
         error={error}
         isEmpty={isEmpty}
         onPage={setPage}
+        sort={query.sort}
+        onSort={(next) => setFilter({ sort: next })}
+        onRefresh={reload}
+        refreshing={loading}
         onRetry={reload}
         onSearch={setSearch}
         searchValue={search}
@@ -402,7 +407,7 @@ function SchoolStatusModal({ school, onClose, onSaved }) {
   };
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title={`${school.name} — status`}
@@ -457,7 +462,7 @@ function SchoolStatusModal({ school, onClose, onSaved }) {
           onChange={(e) => setReason(e.target.value)}
         />
       </div>
-    </Modal>
+    </Drawer>
   );
 }
 
@@ -481,7 +486,8 @@ function ErrorsTab() {
       }),
     [severity, resolved, sinceHours],
   );
-  const { items, meta, loading, error, isEmpty, setPage, reload } = useList(fetcher);
+  const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
+    useList(fetcher);
 
   const columns = [
     {
@@ -548,6 +554,10 @@ function ErrorsTab() {
         error={error}
         isEmpty={isEmpty}
         onPage={setPage}
+        sort={query.sort}
+        onSort={(next) => setFilter({ sort: next })}
+        onRefresh={reload}
+        refreshing={loading}
         onRetry={reload}
         emptyTitle="Nothing broke"
         emptyDescription="No errors recorded in this window. Widen it if you are looking for something older."
@@ -620,7 +630,7 @@ function ErrorDetailModal({ errorId, onClose, onResolved }) {
   };
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title={errorId}
@@ -686,7 +696,7 @@ function ErrorDetailModal({ errorId, onClose, onResolved }) {
           />
         </div>
       )}
-    </Modal>
+    </Drawer>
   );
 }
 
@@ -723,7 +733,8 @@ function SecurityTab() {
       }),
     [event, sinceHours, excludeAuthorized],
   );
-  const { items, meta, loading, error, isEmpty, setPage, reload } = useList(fetcher);
+  const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
+    useList(fetcher);
 
   const columns = [
     {
@@ -795,6 +806,10 @@ function SecurityTab() {
       error={error}
       isEmpty={isEmpty}
       onPage={setPage}
+      sort={query.sort}
+      onSort={(next) => setFilter({ sort: next })}
+      onRefresh={reload}
+      refreshing={loading}
       onRetry={reload}
       rowKey={(row) => row._id}
       emptyTitle="Nothing attempted"
@@ -855,7 +870,8 @@ function AuditTab() {
       }),
     [crossTenantOnly, sinceHours],
   );
-  const { items, meta, loading, error, isEmpty, setPage, reload } = useList(fetcher);
+  const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
+    useList(fetcher);
 
   const columns = [
     {
@@ -908,6 +924,10 @@ function AuditTab() {
       error={error}
       isEmpty={isEmpty}
       onPage={setPage}
+      sort={query.sort}
+      onSort={(next) => setFilter({ sort: next })}
+      onRefresh={reload}
+      refreshing={loading}
       onRetry={reload}
       rowKey={(row) => row._id}
       emptyTitle="No recorded actions"

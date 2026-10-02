@@ -23,7 +23,7 @@ import {
   Button,
   DataTable,
   Input,
-  Modal,
+  Drawer,
   NameCell,
   PageHeader,
   RowActions,
@@ -56,11 +56,13 @@ export function StudentsPage() {
     (query) => studentsApi.list({ ...query, q: debouncedSearch, classId: classFilter || undefined }),
     [debouncedSearch, classFilter],
   );
-  const { items, meta, loading, error, isEmpty, setPage, reload } = useList(fetcher);
+  const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
+    useList(fetcher);
 
   const columns = [
     {
       key: 'name',
+      sortKey: 'lastName',
       header: 'Student',
       render: (s) => (
         <NameCell title={`${s.firstName} ${s.lastName ?? ''}`.trim()} subtitle={s.admissionNumber} />
@@ -123,7 +125,7 @@ export function StudentsPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Students"
         description="Enrolment and transport assignment"
@@ -144,6 +146,10 @@ export function StudentsPage() {
         error={error}
         isEmpty={isEmpty}
         onPage={setPage}
+        sort={query.sort}
+        onSort={(next) => setFilter({ sort: next })}
+        onRefresh={reload}
+        refreshing={loading}
         onRetry={reload}
         onSearch={setSearch}
         searchValue={search}
@@ -266,7 +272,7 @@ function StudentFormModal({ student, classOptions, onClose, onSaved }) {
   };
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title={isEdit ? `Edit ${student.firstName}` : 'Add a student'}
@@ -344,7 +350,7 @@ function StudentFormModal({ student, classOptions, onClose, onSaved }) {
           {...register('usesTransport')}
         />
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 
@@ -451,7 +457,7 @@ function AssignTransportModal({ student, onClose, onSaved }) {
   const isFull = save.error?.code === 'CAPACITY_EXCEEDED';
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title={`Assign transport for ${student.firstName}`}
@@ -536,7 +542,7 @@ function AssignTransportModal({ student, onClose, onSaved }) {
           )}
         </fieldset>
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 
@@ -562,7 +568,7 @@ function TransportHistoryModal({ student, onClose }) {
   }, [student._id]);
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title={`Transport history — ${student.firstName}`}
@@ -597,7 +603,7 @@ function TransportHistoryModal({ student, onClose }) {
           ))}
         </ol>
       )}
-    </Modal>
+    </Drawer>
   );
 }
 

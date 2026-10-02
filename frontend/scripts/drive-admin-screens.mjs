@@ -146,9 +146,9 @@ async function main() {
   log('\nOpening the driver form…');
   await openTab('Drivers');
   await page.getByRole('button', { name: /add driver/i }).first().click();
-  await page.waitForSelector('dialog[open]', { timeout: 5000 });
+  await page.waitForSelector('[role="dialog"], dialog[open]', { timeout: 5000 });
 
-  const form = page.locator('dialog[open]');
+  const form = page.locator('[role="dialog"], dialog[open]');
 
   // The employment rule: choosing a contractor must reveal the contractor field.
   const before = await form.getByLabel('Contractor').isVisible().catch(() => false);
@@ -167,7 +167,7 @@ async function main() {
   await form.getByLabel('First name').fill('');
   await form.getByRole('button', { name: /^add driver$/i }).click();
   await page.waitForTimeout(400);
-  const errors = await page.locator('dialog[open] [role="alert"]').count();
+  const errors = await page.locator('[role="dialog"] [role="alert"], dialog[open] [role="alert"]').count();
   log(`  validation messages on empty submit: ${errors}`);
   if (errors === 0) problems.push('driver form: empty submit produced no validation message');
 

@@ -57,7 +57,7 @@ export function LiveFleetPage() {
   if (error) return <ErrorState error={error} onRetry={refresh} />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title="Live fleet"
         description="Where every bus is, right now"

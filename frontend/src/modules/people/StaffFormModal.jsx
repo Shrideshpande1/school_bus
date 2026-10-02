@@ -7,7 +7,7 @@ import { useDispatch } from 'react-redux';
 import { contractors as contractorsApi } from '../../api/resources.js';
 import { useMutation } from '../../hooks/useResource.js';
 import { addToast } from '../../store/uiSlice.js';
-import { Alert, Button, Input, Modal, Select } from '../../components/ui/index.js';
+import { Alert, Button, Drawer, Input, Select } from '../../components/ui/index.js';
 
 /**
  * One form for drivers, caretakers and teachers.
@@ -158,7 +158,7 @@ export function StaffFormModal({ kind, api, record, title, onClose, onSaved }) {
   };
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title={isEdit ? `Edit ${record.firstName} ${record.lastName ?? ''}`.trim() : `Add a ${title}`}
@@ -253,7 +253,7 @@ export function StaffFormModal({ kind, api, record, title, onClose, onSaved }) {
           </fieldset>
         )}
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 

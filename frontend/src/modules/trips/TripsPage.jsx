@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   Clock,
   MapPin,
+  RefreshCw,
   Users,
 } from 'lucide-react';
 
@@ -23,6 +24,7 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
+  Input,
   PageHeader,
   Select,
   StatCard,
@@ -57,22 +59,22 @@ export function TripsPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader title="Trips" description="Every run, with who travelled and how it ended" />
 
-      <div className="flex flex-wrap gap-3">
-        <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-          <span className="sr-only sm:not-sr-only">Date</span>
-          <input
-            type="date"
-            value={serviceDate}
-            onChange={(e) => setServiceDate(e.target.value)}
-            className="rounded-lg border border-gray-300 dark:border-gray-600 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
-          />
-        </label>
+      {/* Filters use the same notched fields as every form, rather than a
+          bare input with a label beside it. */}
+      <div className="flex flex-wrap items-start gap-3">
+        <Input
+          type="date"
+          label="Service date"
+          value={serviceDate}
+          onChange={(e) => setServiceDate(e.target.value)}
+          wrapperClassName="w-44"
+        />
 
         <Select
-          aria-label="Filter by status"
+          label="Status"
           value={status}
           onChange={(e) => setStatus(e.target.value)}
           placeholder="Any status"
@@ -83,8 +85,18 @@ export function TripsPage() {
             { value: 'EMERGENCY', label: 'Emergency' },
             { value: 'BREAKDOWN', label: 'Breakdown' },
           ]}
-          wrapperClassName="min-w-44"
+          wrapperClassName="w-44"
         />
+
+        <Button
+          variant="secondary"
+          icon={RefreshCw}
+          onClick={reload}
+          className="mt-1"
+          aria-label="Refresh trips"
+        >
+          Refresh
+        </Button>
       </div>
 
       {loading && <LoadingState label="Loading trips…" />}
@@ -161,7 +173,7 @@ function TripDetail({ tripId, onBack }) {
   const { counts, reconciliation } = trip;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title={`${trip.busId?.fleetNumber ?? 'Trip'} · ${trip.tripType === 'MORNING' ? 'Morning' : 'Afternoon'}`}
         description={`${trip.routeId?.name ?? ''} · ${format(new Date(trip.serviceDate), 'd MMMM yyyy')}`}

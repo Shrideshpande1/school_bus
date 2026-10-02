@@ -89,7 +89,7 @@ export function ProfilePage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader title="Your account" description="Profile, devices and password" />
 
       <Card>

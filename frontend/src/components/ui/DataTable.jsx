@@ -1,5 +1,13 @@
 import clsx from 'clsx';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
 import { LoadingState, EmptyState, ErrorState } from './Feedback.jsx';
 import { Button, IconButton } from './Button.jsx';
 
@@ -30,8 +38,27 @@ export function DataTable({
   emptyAction,
   rowKey = (row) => row._id ?? row.publicId,
   toolbar,
+  /**
+   * Sorting is server-side: the repositories allowlist which fields may be
+   * sorted on (an unchecked `sort` lets a caller order by a field they cannot
+   * read and infer its values), so the table reports the intent and the caller
+   * turns it into a query. A column opts in with `sortKey`.
+   */
+  sort,
+  onSort,
+  /** Shown beside the search box when given. The reference puts one on every table. */
+  onRefresh,
+  refreshing = false,
 }) {
-  const showControls = Boolean(onSearch || toolbar);
+  const showControls = Boolean(onSearch || toolbar || onRefresh);
+
+  /** `name` → `-name` → unsorted, which is what a third click should do. */
+  const toggleSort = (key) => {
+    if (!onSort) return;
+    if (sort === key) onSort(`-${key}`);
+    else if (sort === `-${key}`) onSort(undefined);
+    else onSort(key);
+  };
 
   return (
     <div className="space-y-3">
@@ -54,6 +81,18 @@ export function DataTable({
             </div>
           )}
           {toolbar && <div className="flex items-center gap-2">{toolbar}</div>}
+
+          {onRefresh && (
+            <IconButton
+              icon={RefreshCw}
+              label="Refresh"
+              variant="secondary"
+              size="sm"
+              onClick={onRefresh}
+              disabled={refreshing}
+              className={clsx('ml-auto', refreshing && 'animate-spin')}
+            />
+          )}
         </div>
       )}
 
@@ -83,21 +122,64 @@ export function DataTable({
               <table className="hidden w-full text-left text-sm sm:table">
                 <thead>
                   <tr>
-                    {columns.map((col) => (
-                      <th
-                        key={col.key}
-                        scope="col"
-                        className={clsx(
-                          'sticky top-0 z-10 bg-gray-100 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider',
-                          'text-gray-700 shadow-[inset_0_-1px_0_theme(colors.gray.300)]',
-                          'dark:bg-gray-700 dark:text-gray-200 dark:shadow-[inset_0_-1px_0_theme(colors.gray.600)]',
-                          col.align === 'right' && 'text-right',
-                          col.className,
-                        )}
-                      >
-                        {col.header}
-                      </th>
-                    ))}
+                    {columns.map((col) => {
+                      const sortable = Boolean(col.sortKey && onSort);
+                      const active = sortable && (sort === col.sortKey || sort === `-${col.sortKey}`);
+                      const descending = sort === `-${col.sortKey}`;
+
+                      return (
+                        <th
+                          key={col.key}
+                          scope="col"
+                          // Announces the direction to a screen reader, which an
+                          // arrow glyph alone does not.
+                          aria-sort={
+                            active ? (descending ? 'descending' : 'ascending') : undefined
+                          }
+                          className={clsx(
+                            'sticky top-0 z-10 bg-gray-100 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider',
+                            'text-gray-700 shadow-[inset_0_-1px_0_theme(colors.gray.300)]',
+                            'dark:bg-gray-700 dark:text-gray-200 dark:shadow-[inset_0_-1px_0_theme(colors.gray.600)]',
+                            col.align === 'right' && 'text-right',
+                            col.className,
+                          )}
+                        >
+                          {sortable ? (
+                            <button
+                              type="button"
+                              onClick={() => toggleSort(col.sortKey)}
+                              className={clsx(
+                                'group inline-flex items-center gap-1 uppercase tracking-wider',
+                                'hover:text-brand-600 dark:hover:text-brand-400',
+                                active && 'text-brand-600 dark:text-brand-400',
+                              )}
+                            >
+                              {col.header}
+                              {/* The idle arrow stays visible: it is the only
+                                  hint that the column can be sorted at all. */}
+                              <ArrowUpDown
+                                className={clsx(
+                                  'size-3 shrink-0',
+                                  active ? 'opacity-0' : 'opacity-40 group-hover:opacity-70',
+                                )}
+                                aria-hidden="true"
+                              />
+                              {active && (
+                                <span className="-ml-4" aria-hidden="true">
+                                  {descending ? (
+                                    <ArrowDown className="size-3" />
+                                  ) : (
+                                    <ArrowUp className="size-3" />
+                                  )}
+                                </span>
+                              )}
+                            </button>
+                          ) : (
+                            col.header
+                          )}
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 {/* Zebra and hover come from `tbl-zebra` in index.css, at zero
@@ -205,10 +287,22 @@ export function Pagination({ meta, onPage }) {
 /** Primary cell: a name with a secondary line under it. */
 export const NameCell = ({ title, subtitle }) => (
   <div className="min-w-0">
-    <p className="truncate font-medium text-gray-900 dark:text-gray-100">
+    {/* `title` on a truncated cell: the full value is still reachable on hover,
+        which is the only way a clipped name is recoverable without a detail view. */}
+    <p
+      className="truncate font-medium text-gray-900 dark:text-gray-100"
+      title={typeof title === 'string' ? title : undefined}
+    >
       {title ?? <span className="text-gray-400">—</span>}
     </p>
-    {subtitle && <p className="truncate text-xs text-gray-500 dark:text-gray-400">{subtitle}</p>}
+    {subtitle && (
+      <p
+        className="truncate text-xs text-gray-500 dark:text-gray-400"
+        title={typeof subtitle === 'string' ? subtitle : undefined}
+      >
+        {subtitle}
+      </p>
+    )}
   </div>
 );
 

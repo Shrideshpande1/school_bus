@@ -6,7 +6,7 @@ import { useDispatch } from 'react-redux';
 import { platform as platformApi } from '../../api/resources.js';
 import { useMutation } from '../../hooks/useResource.js';
 import { addToast } from '../../store/uiSlice.js';
-import { Alert, Button, Input, Modal } from '../../components/ui/index.js';
+import { Alert, Button, Drawer, Input } from '../../components/ui/index.js';
 
 /**
  * Create a tenant, or edit one.
@@ -123,7 +123,7 @@ export function SchoolFormModal({ school, onClose, onCreated, onSaved }) {
   };
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       title={isEdit ? `Edit ${school.name}` : 'Add a school'}
@@ -217,7 +217,7 @@ export function SchoolFormModal({ school, onClose, onCreated, onSaved }) {
           </Alert>
         )}
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 

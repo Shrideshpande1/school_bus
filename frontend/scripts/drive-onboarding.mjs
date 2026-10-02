@@ -94,7 +94,7 @@ async function main() {
   /** Read the one-time password out of the dialog that shows it. */
   const temporaryPasswordFromDialog = async () => {
     await page.waitForSelector('dialog[open] code', { timeout: 10_000 });
-    const value = (await page.locator('dialog[open] code').first().innerText()).trim();
+    const value = (await page.locator('[role="dialog"] code, dialog[open] code').first().innerText()).trim();
     await page.getByRole('button', { name: /passed this on/i }).click();
     await page.waitForTimeout(400);
     return value;
@@ -109,9 +109,9 @@ async function main() {
   await page.waitForTimeout(500);
 
   await page.getByRole('button', { name: /add school/i }).first().click();
-  await page.waitForSelector('dialog[open]', { timeout: 5000 });
+  await page.waitForSelector('[role="dialog"], dialog[open]', { timeout: 5000 });
 
-  const form = page.locator('dialog[open]');
+  const form = page.locator('[role="dialog"], dialog[open]');
   await form.getByLabel('School name').fill(SCHOOL_NAME);
 
   // The slug should have been filled from the name without anyone typing it.
@@ -231,9 +231,9 @@ async function main() {
   await page.waitForTimeout(600);
 
   await page.getByRole('button', { name: /add parent/i }).first().click();
-  await page.waitForSelector('dialog[open]', { timeout: 5000 });
+  await page.waitForSelector('[role="dialog"], dialog[open]', { timeout: 5000 });
 
-  const parentForm = page.locator('dialog[open]');
+  const parentForm = page.locator('[role="dialog"], dialog[open]');
   await parentForm.getByLabel('First name').fill('Nisha');
   await parentForm.getByLabel('Last name').fill('Rao');
   await parentForm.getByLabel('Email').fill(PARENT_EMAIL);
