@@ -18,7 +18,7 @@ const HOME_BY_ROLE = Object.freeze({
   [ROLES.CONTRACTOR_ADMIN]: '/dashboard',
   [ROLES.DRIVER]: '/crew',
   [ROLES.CARETAKER]: '/crew',
-  [ROLES.TEACHER]: '/dashboard',
+  [ROLES.TEACHER]: '/my-classes',
   [ROLES.PARENT]: '/family',
 });
 

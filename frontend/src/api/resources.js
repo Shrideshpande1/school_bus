@@ -121,6 +121,11 @@ export const family = {
   children: () => api.get('/me/children').then(unwrap),
 };
 
+/** A teacher's own classes. Takes no identifier, for the same reason. */
+export const teaching = {
+  myClasses: () => api.get('/me/classes').then(unwrap),
+};
+
 export default {
   contractors,
   buses,
@@ -134,6 +139,7 @@ export default {
   classes,
   parents,
   users,
+  teaching,
   platform,
   family,
 };

@@ -20,6 +20,7 @@ import {
   Bus,
   Building2,
   Globe,
+  GraduationCap,
   LayoutDashboard,
   MapPin,
   Radio,
@@ -36,6 +37,7 @@ import { ParentLayout } from '../layouts/ParentLayout.jsx';
 import { LoadingState } from '../components/ui/index.js';
 import { NotFoundPage, ForbiddenPage, RouteErrorPage } from '../modules/misc/ErrorPages.jsx';
 import { PERMISSIONS as P } from '../constants/permissions.js';
+import { ROLES } from '../constants/roles.js';
 
 /* Eager: the login screen is the first thing most sessions render. */
 import { LoginPage } from '../modules/auth/LoginPage.jsx';
@@ -49,6 +51,7 @@ const LiveFleetPage = lazy(() => import('../modules/tracking/LiveFleetPage.jsx')
 const TripsPage = lazy(() => import('../modules/trips/TripsPage.jsx'));
 const PeoplePage = lazy(() => import('../modules/people/PeoplePage.jsx'));
 const PlatformPage = lazy(() => import('../modules/platform/PlatformPage.jsx'));
+const MyClassesPage = lazy(() => import('../modules/teacher/MyClassesPage.jsx'));
 const SafetyPage = lazy(() => import('../modules/safety/SafetyPage.jsx'));
 const OperationsDashboard = lazy(() => import('../modules/dashboard/OperationsDashboard.jsx'));
 const CrewTripPage = lazy(() => import('../modules/crew/CrewTripPage.jsx'));
@@ -63,7 +66,7 @@ const NotificationsPage = lazy(() => import('../modules/parent/NotificationsPage
  * Sidebar definition for the desk portals. Filtered by permission at render.
  *
  * `tenantScoped` marks a group whose screens are meaningless without a school.
- * Only a platform operator can be signed in without one, and for them those
+ * Only a system admin can be signed in without one, and for them those
  * groups are hidden until they pick a school — offering a link that can only
  * answer "this endpoint requires a school" is worse than not offering it.
  */
@@ -91,12 +94,26 @@ const adminNavigation = [
     label: 'People',
     tenantScoped: true,
     items: [
+      /*
+       * Role-filtered, not permission-filtered: every administrator holds
+       * `class.view`, but only a teacher has classes *of their own*, and
+       * `/me/classes` answers 404 for anyone without a Teacher record. This is
+       * navigation shaping, which is what this file is for — the server still
+       * decides who may read what.
+       */
+      {
+        to: '/my-classes',
+        label: 'My classes',
+        icon: GraduationCap,
+        permissions: [P.CLASS_VIEW],
+        roles: [ROLES.TEACHER],
+      },
       { to: '/students', label: 'Students', icon: Users, permissions: [P.STUDENT_VIEW] },
       { to: '/people', label: 'Staff & parents', icon: UserCog, permissions: [P.DRIVER_VIEW, P.PARENT_VIEW] },
     ],
   },
   /*
-   * Only a platform operator sees this group at all; for everyone else the
+   * Only a system admin sees this group at all; for everyone else the
    * whole section is filtered out rather than rendered empty.
    */
   {
@@ -140,7 +157,7 @@ export const router = createBrowserRouter([
           {
             element: <AppLayout navigation={adminNavigation} title="Transport" />,
             children: [
-              { path: 'dashboard', element: screen(<OperationsDashboard />) },
+              { path: 'dashboard', element: gated([P.TRIP_VIEW], <OperationsDashboard />) },
               { path: 'live', element: gated([P.LIVE_LOCATION_VIEW], <LiveFleetPage />) },
               { path: 'trips', element: gated([P.TRIP_VIEW], <TripsPage />) },
               { path: 'safety', element: gated([P.INCIDENT_VIEW, P.EMERGENCY_VIEW], <SafetyPage />) },
@@ -149,6 +166,7 @@ export const router = createBrowserRouter([
               { path: 'routes', element: gated([P.ROUTE_VIEW], <RoutesPage />) },
               { path: 'students', element: gated([P.STUDENT_VIEW], <StudentsPage />) },
               { path: 'people', element: gated([P.DRIVER_VIEW, P.PARENT_VIEW], <PeoplePage />) },
+              { path: 'my-classes', element: gated([P.CLASS_VIEW], <MyClassesPage />) },
               { path: 'platform', element: gated([P.CROSS_TENANT_ACCESS], <PlatformPage />) },
               { path: 'profile', element: screen(<ProfilePage />) },
             ],

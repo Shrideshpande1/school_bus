@@ -105,7 +105,7 @@ export const logout = createAsyncThunk('auth/logout', async () => {
 });
 
 /**
- * Enter a school as a platform operator, or leave it.
+ * Enter a school as a system admin, or leave it.
  *
  * Changing tenant changes what every open screen is looking at, so this
  * re-reads `/auth/me` rather than guessing: the server is the thing that

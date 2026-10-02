@@ -29,7 +29,7 @@ Start here. Each lands on the part of the product that role is built for.
 
 | Role | Email | Permissions | Lands on |
 |---|---|---|---|
-| Platform operator | `ops@platform.test` | 73 | `/platform` — cross-tenant |
+| System admin | `ops@platform.test` | 73 | `/platform` — cross-tenant |
 | School admin | `admin@xyzschool.test` | 64 | `/dashboard` — fleet, people, routes |
 | Transport manager | `transport@xyzschool.test` | 41 | `/dashboard` — ops without user admin |
 | Contractor admin | `admin@abctransport.test` | 19 | `/dashboard` — their own 4 buses only |
@@ -64,7 +64,7 @@ out of the payload, they are never in it.
 
 | Email | Name |
 |---|---|
-| `ops@platform.test` | Platform Operator |
+| `ops@platform.test` | System Admin |
 
 Not attached to any school. Must name one with the `x-school-id` header to act
 inside a tenant, and every such access is written to `securityLogs`.

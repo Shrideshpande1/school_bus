@@ -8,7 +8,7 @@
  * caller must hold `platform.cross_tenant` plus the specific permission for
  * what they are reading.
  *
- * Three things a platform operator needs, and nothing else yet: which schools
+ * Three things a system admin needs, and nothing else yet: which schools
  * exist and what state they are in, what broke, and what someone tried that
  * they should not have. Subscriptions and billing are a later milestone.
  */
@@ -59,7 +59,7 @@ const countBy = (model, field, match = {}) =>
 /**
  * The platform overview, in one round trip.
  *
- * Counts only. A platform operator opening this wants to know whether anything
+ * Counts only. A system admin opening this wants to know whether anything
  * needs them this morning, not to browse — browsing is what the lists below are
  * for.
  */
@@ -200,7 +200,7 @@ export async function listSchools(query = {}) {
  * The two are made in one call on purpose. A school with no administrator is a
  * tenant nobody can sign in to, so it would need a second, easily-forgotten step
  * before it was usable at all — and in the window between them the only way in
- * would be another platform operator.
+ * would be another system admin.
  *
  * Both writes go through a transaction where the deployment supports one: a
  * school whose admin failed to create is worse than no school, because the slug
@@ -461,7 +461,7 @@ export function listSecurityEvents(query = {}) {
   if (query.severity) filter.severity = query.severity;
 
   /*
-   * A platform operator browsing a tenant writes one authorized cross-tenant
+   * A system admin browsing a tenant writes one authorized cross-tenant
    * record per request — by design, and it buries the rows that mean something.
    * `detail.authorized` is set only on access that was permitted, so excluding
    * it leaves exactly the attempts somebody should look at.

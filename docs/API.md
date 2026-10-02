@@ -96,11 +96,38 @@ Never expose stack traces to normal clients.
 | GET/POST/PATCH | `/teachers`, `/teachers/:id` | `teacher.*` |
 | GET/POST/PATCH | `/classes`, `/classes/:id` | `class.*` |
 | GET | `/parents` | `parent.view` |
+| GET | `/me/classes` | `class.view` + a Teacher record |
 | GET | `/users`, `/users/:id` | `user.view` |
 | POST | `/users` | `user.create` |
 | PATCH | `/users/:id` | `user.update` |
 | POST | `/users/:id/deactivate` | `user.deactivate` |
 | POST | `/users/:id/reset-password` | `user.update` |
+
+`/me/classes` is a teacher's own classes with each child's transport. Like
+`/me/children` it takes **no identifier**, so a teacher cannot ask for another teacher's
+class — there is nowhere to name one.
+
+### Teachers are scoped by relationship
+
+`docs/RBAC.md` has always said a teacher is confined to their own classes, and the data
+supported it (`Teacher.assignments[].classId`, `SchoolClass.classTeacherId`, indexed) —
+but nothing read it, so a teacher holding `student.view` could read every child in the
+school. `teacherService.classScopeFor(ctx, principal)` now narrows `GET /students`,
+`GET /students/:id` and `GET /classes`.
+
+The narrowing signal is the **relationship on the principal**, never the role name:
+a `staffId` that resolves to a Teacher record scopes; one that resolves to a Driver does
+not. That keeps `if (role === 'TEACHER')` out of the call sites — which `CLAUDE.md`
+forbids, and which would be wrong the first time somebody is both a teacher and a
+transport manager.
+
+Two details that matter:
+
+- A student outside the teacher's classes answers **404, not 403**. Saying forbidden
+  would confirm the record exists — the same reasoning `findByIdOrFail` already applies
+  across tenants.
+- `null` (not class-scoped) and `[]` (a teacher with no classes yet) are kept distinct.
+  Collapsing them would hand a brand-new teacher the entire school on their first day.
 
 `/users` is the accounts that can **sign in**, as opposed to the staff *records*
 under `/drivers`, `/caretakers` and `/teachers`. A driver has both: a `Driver`
@@ -192,7 +219,7 @@ Two rules worth stating because they are easy to lose:
   transaction, and returns that account's temporary password once. A school with
   nobody who can sign in is not a usable tenant, and a second step is one that
   gets forgotten — in the window between them the only way in would be another
-  platform operator working inside somebody else's school.
+  system admin working inside somebody else's school.
 - **`PATCH /platform/schools/:schoolId` cannot change status.** It merges nested
   `settings` and `features` rather than replacing them, so sending one setting
   does not reset the other eleven to their defaults.

@@ -1,6 +1,6 @@
 # Testing Strategy
 
-314 tests as of M8: 292 backend, 22 frontend, plus six browser drivers.
+330 tests as of M9: 308 backend, 22 frontend, plus seven browser drivers.
 
 ```bash
 npm run verify              # constants, lint, both suites
@@ -12,7 +12,12 @@ npm run drive:crew          # crew flow with a real offline leg
 npm run drive:tracking      # live tracking and parent isolation
 npm run drive:notifications # fan-out and per-recipient isolation
 npm run drive:onboarding    # a real school, administrator and parent, created
+npm run drive:journey       # the whole product, empty database to completed trip
 ```
+
+`drive:journey` is the audit driver. Unlike the others it **does not stop at the first
+failure** — each check records a `BUGS.md`-shaped row and the run continues, so one pass
+produces the whole defect list. It writes `frontend/screenshots/journey/findings.md`.
 
 `drive:onboarding` writes real records. Run it against a development database.
 
@@ -33,6 +38,7 @@ must be up: `docker compose up -d`.
 | Emergencies, acknowledgement, retention | `tests/integration/emergencies.test.js` | 21 |
 | Parent directory, child links | `tests/integration/people.test.js` | 7 |
 | Platform plane, schools, logs | `tests/integration/platform.test.js` | 36 |
+| Teacher class scoping | `tests/integration/teacher.test.js` | 14 |
 | Accounts, escalation, forced password change | `tests/integration/users.test.js` | 25 |
 | Redaction | `tests/unit/redaction.test.js` | 12 |
 | API client, refresh, error shape | `frontend/tests/apiClient.test.js` | 15 |
@@ -66,6 +72,8 @@ coverage demanded them.
 - An account on an administrator-issued password is refused every route but the
   handful it needs to change that password — and the temporary password reaches
   no audit, security or error log.
+- A teacher reads only their own classes' children, a teacher with no classes reads
+  none, and a principal who is not a teacher is unaffected.
 
 ## Why there is a browser layer
 

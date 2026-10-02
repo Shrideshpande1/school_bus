@@ -15,7 +15,7 @@ import { PERMISSIONS as P } from '../constants/permissions.js';
 
 /**
  * Shell for the desk-based portals: school admin, transport manager, contractor,
- * teacher and the platform operator.
+ * teacher and the system admin.
  *
  * Navigation items declare the permission they need and are filtered through
  * `usePermission`, so a contractor and a school admin get different menus from
@@ -30,7 +30,7 @@ export function AppLayout({ navigation = [], title }) {
   const { can, canAny } = usePermission();
   const tenant = useSelector(selectTenant);
 
-  // Only a platform operator can be signed in with no school of their own.
+  // Only a system admin can be signed in with no school of their own.
   const isOperator = can(P.CROSS_TENANT_ACCESS);
   const hasTenant = Boolean(tenant?.schoolId);
 
@@ -43,7 +43,13 @@ export function AppLayout({ navigation = [], title }) {
     .filter((section) => !section.tenantScoped || hasTenant)
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => !item.permissions || canAny(...item.permissions)),
+      items: section.items.filter(
+        (item) =>
+          (!item.permissions || canAny(...item.permissions)) &&
+          // `roles` narrows an item to the role it was built for — see the
+          // comment on "My classes" in router/index.jsx.
+          (!item.roles || item.roles.includes(user?.role)),
+      ),
     }))
     .filter((section) => section.items.length > 0);
 

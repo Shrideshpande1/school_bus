@@ -7,7 +7,7 @@ import { selectActiveSchool, selectTenant } from '../../store/authSlice.js';
 import { Select } from '../../components/ui/index.js';
 
 /**
- * Which school a platform operator is acting in.
+ * Which school a system admin is acting in.
  *
  * A system administrator belongs to no tenant, so without this every
  * school-scoped screen in the portal answers "this endpoint requires a school"

@@ -25,6 +25,7 @@ import { AUDIT_ACTION } from '../../constants/domain.js';
 import { ROLES } from '../../constants/roles.js';
 
 import * as studentService from '../../services/studentService.js';
+import { classScopeFor, myClasses } from '../../services/teacherService.js';
 import { createCrudService } from '../../services/crudService.js';
 import {
   driverRepo,
@@ -242,6 +243,24 @@ router.get(
 );
 
 /* -------------------------------------------------------------------------- */
+/* A teacher's own classes                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The classes this teacher is responsible for, with each child's transport.
+ *
+ * Takes no identifier, exactly like `/me/children` — a teacher cannot ask for
+ * another teacher's class because there is nowhere to name one. A class is not
+ * a travel unit, so the children in one are spread across several buses, and
+ * this is the only place a class teacher can see that.
+ */
+router.get(
+  '/me/classes',
+  authorize(P.CLASS_VIEW),
+  asyncHandler(async (req, res) => ok(res, await myClasses(contextFrom(req), req.user))),
+);
+
+/* -------------------------------------------------------------------------- */
 /* Crew, teachers and classes                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -310,7 +329,10 @@ const classSchema = z.object({
  * Generated rather than copied four times, so the permission check, the
  * pagination and the audit trail cannot be forgotten on one of them.
  */
-function mountDirectory(path, { repo, resourceType, createSchema, updateSchema, permissions, label }) {
+function mountDirectory(
+  path,
+  { repo, resourceType, createSchema, updateSchema, permissions, label, listHandler },
+) {
   const service = createCrudService({
     repo,
     resourceType,
@@ -320,7 +342,14 @@ function mountDirectory(path, { repo, resourceType, createSchema, updateSchema, 
   });
   const controller = createCrudController(service);
 
-  router.get(path, authorize(permissions.view), validate({ query: paginationQuery }), controller.list);
+  // `listHandler` lets a collection narrow its list by relationship — classes
+  // do, for a teacher. Everything else takes the generated one.
+  router.get(
+    path,
+    authorize(permissions.view),
+    validate({ query: paginationQuery }),
+    listHandler ?? controller.list,
+  );
   router.get(`${path}/:id`, authorize(permissions.view), validate({ params: idParam }), controller.get);
   router.post(
     path,
@@ -367,7 +396,28 @@ mountDirectory('/teachers', {
   label: named,
 });
 
+/**
+ * Classes, narrowed to a teacher's own.
+ *
+ * The scope is on `_id` here rather than `classId`, so this one cannot use the
+ * generated list. `classScopeFor` returns null for everyone who is not a
+ * teacher, which makes this identical to the generated handler for them.
+ */
+const listClasses = asyncHandler(async (req, res) => {
+  const ctx = contextFrom(req);
+  const classIds = await classScopeFor(ctx, ctx.actor);
+
+  const { items, total, page: pageNo, limit } = await classRepo.list(ctx, {
+    filter: classIds === null ? {} : { _id: { $in: classIds } },
+    query: req.query,
+    defaultSort: { level: 1, name: 1 },
+  });
+
+  return page(res, items, { total, page: pageNo, limit });
+});
+
 mountDirectory('/classes', {
+  listHandler: listClasses,
   repo: classRepo,
   resourceType: 'Class',
   createSchema: classSchema,

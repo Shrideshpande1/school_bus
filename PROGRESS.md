@@ -7,7 +7,7 @@ boundary. See `CLAUDE.md` for the coding contract and `docs/` for domain detail.
 tracking (context-pack Phases 1–4), complete and verified in a browser.
 Deferred work is listed at the bottom.
 
-**314 tests** — 292 backend, 22 frontend — plus six Playwright drivers that
+**330 tests** — 308 backend, 22 frontend — plus seven Playwright drivers that
 walk the live application in a real browser. `npm run verify` for the suites;
 `npm run drive*` for the drivers, which need the stack up and seeded.
 
@@ -22,6 +22,7 @@ walk the live application in a real browser. `npm run verify` for the suites;
 | M6 — Seed, verify & document | ✅ Done |
 | M7 — Trips, people & platform screens | ✅ Done |
 | M8 — Onboarding: schools and accounts | ✅ Done |
+| M9 — Audit: the roadmap, the bug list, and the teacher | ✅ Done |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done
 
@@ -92,7 +93,7 @@ operator:
 - Parent holds exactly six family-scoped permissions.
 - Refresh rotates; replaying the retired token revokes the whole family.
 - A school user naming another school gets `TENANT_MISMATCH` + a HIGH security log.
-- A platform operator naming a school gets it, logged as authorized.
+- A system admin naming a school gets it, logged as authorized.
 
 ### Bugs caught
 | Issue | Why it mattered |
@@ -289,7 +290,7 @@ no longer has a "arriving in M‑something" page anywhere in it, and
 - [x] `GET /parents` — the directory the navigation had been promising. Read-only,
       with each parent's linked children, so an unlinked account is visible
 - [x] `/platform/*` — nine endpoints behind `requirePlatformScope`
-- [x] A school switcher for platform operators, with the tenant-scoped navigation
+- [x] A school switcher for system admins, with the tenant-scoped navigation
       hidden until one is chosen
 - [x] `components/ui/Tabs.jsx` — the WAI-ARIA tab pattern, keyboard contract tested
 - [x] 35 new backend tests, 7 new frontend tests, a fifth browser driver (`npm run drive:admin`)
@@ -379,6 +380,77 @@ nothing at all until the person it belongs to has replaced them.
 | Parent created by that administrator | listed, flagged "No children linked" |
 | Parent signs in, clears the gate, reads their children | HTTP 200 |
 | The seeded school's children in that payload | none |
+
+---
+
+## M9 — Audit: the roadmap, the bug list, and the teacher
+
+The first milestone of the M9–M14 plan, and deliberately not a feature. Before plans,
+analytics and announcements go on top, find out what is already holed.
+
+- [x] **`ROADMAP.md`** — every capability in the specification pack, grouped by the role
+      that uses it, each marked done / partial / pending / deferred with the file path or
+      the reason. Stable IDs, so bug rows and commits can cite them
+- [x] **`BUGS.md`** — fourteen defects, severity-ordered, with reproduction and expected
+      behaviour
+- [x] **`npm run drive:journey`** — a System Admin creates a school, its administrator
+      builds it from nothing, and every seeded role signs in. It **does not stop at the
+      first failure**: each check records a `BUGS.md`-shaped row and the run continues,
+      so one pass produces the whole list rather than its first item
+- [x] The teacher role fixed, both halves (`B-01`)
+- [x] The staff↔account link written in both directions (`B-06`)
+- [x] "Platform operator" → "System Admin" throughout the UI and the prose
+- [x] 16 new backend tests · docs: `API.md`, `RBAC.md`
+
+### The teacher was the find
+Signing in as a teacher landed on `/dashboard` — the only ungated route in the router —
+whose only data call requires `trip.view`. A teacher holds four permissions and that is
+not one of them, so they arrived at a 403 with nowhere else to go, and no teacher screen
+existed anywhere. Separately, `docs/RBAC.md` promised they were scoped to "own classes"
+and the model supported it (`Teacher.assignments[].classId`, `SchoolClass.classTeacherId`,
+indexed) — but **no query read any of it, so a teacher could read every child in the
+school.** Not a tenant leak; a broken promise and a real over-exposure of children's
+records.
+
+The fix is the third access-control layer this product already uses twice. The narrowing
+signal is a relationship on the principal, never the role name — a `staffId` resolving to
+a Teacher record scopes, one resolving to a Driver does not — so no call site gained an
+`if (role === …)`, which `CLAUDE.md` forbids and which would break the first time
+somebody is both a teacher and a transport manager.
+
+Two details worth keeping:
+
+- A child outside the teacher's classes answers **404, not 403**. Forbidden would confirm
+  the record exists — the reasoning `findByIdOrFail` already applies across tenants.
+- `null` (not class-scoped) and `[]` (a teacher with no classes yet) stay distinct.
+  Collapsing them hands a brand-new teacher the whole school on their first day.
+
+### Bugs caught
+| Issue | Why it mattered |
+|---|---|
+| The teacher role, both halves | Above. A whole role was unusable and over-privileged at the same time. |
+| `userService` wrote `User.staffId` but never `Driver.userId` | The seeder wrote both, so a seeded login and a UI-created one differed. Latent until the teacher scope started resolving through exactly that link — then it would have been a teacher who could see nothing. `userId` carries a unique partial index, so moving a login between staff records must release the old holder, which the fix does. |
+| The journey driver shared one browser context across roles | The second sign-in inherited the first role's refresh cookie, so `/login` redirected away before rendering and the run hung. A driver bug, but the kind that makes an audit report a false failure. |
+| My own class list crushed every name to "Ta…" at 390px | Found by reading the driver's screenshot, not by any assertion. One flex row at every width squeezed the name column — useless on the device a teacher actually holds. |
+
+### What the audit found
+`drive:journey` confirmed four open defects independently and found nothing that was not
+already recorded. All four are about a capability that exists in the API and has no
+screen: creating a trip (`B-03`), registering a device (`B-04`), reviewing a route
+deviation (`B-02`), and changing the school's own settings (`B-05`).
+
+| Check | Result |
+|---|---|
+| System Admin creates a school, admin signs in | ✅ |
+| Contractor, bus, route, class, student, crew, parents — create actions present | ✅ |
+| Create today's trips from the UI | ❌ `B-03` |
+| Register a device from the UI | ❌ `B-04` |
+| Review a route deviation | ❌ `B-02` |
+| School settings screen | ❌ `B-05` |
+| Teacher lands on `/my-classes` | ✅ |
+| Caretaker and driver land on `/crew` | ✅ |
+| Parent lands on `/family` | ✅ |
+| Teacher sees 2 classes of 6, 36 students of 120 | ✅ |
 
 ---
 

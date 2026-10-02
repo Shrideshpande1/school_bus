@@ -27,6 +27,7 @@
     "drive:notifications": "npm --prefix frontend run drive:notifications",
     "drive:admin": "npm --prefix frontend run drive:admin",
     "drive:onboarding": "npm --prefix frontend run drive:onboarding",
+    "drive:journey": "npm --prefix frontend run drive:journey",
     "worker": "npm --prefix backend run worker"
   }
 }

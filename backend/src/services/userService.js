@@ -104,6 +104,27 @@ function assertCanGrantRole(actor, role) {
   }
 }
 
+/**
+ * Point a staff record back at the account that signs in as them.
+ *
+ * `User.staffId` is the direction the request path reads (`trackingService`
+ * checks crew membership with it). The reverse is what lets a lookup start from
+ * the staff record — which `teacherService.classScopeFor` does. Writing one
+ * without the other is how the two drift.
+ */
+async function linkStaffRecord(ctx, role, staffId, userId) {
+  const Model = STAFF_MODEL[role];
+  if (!Model || !staffId) return;
+
+  // Clear any previous holder first: the index on `Teacher.userId` is unique,
+  // so moving a login between staff records must release the old one.
+  await Model.updateMany(
+    { schoolId: ctx.schoolId, userId },
+    { $set: { userId: null } },
+  );
+  await Model.updateOne({ _id: staffId, schoolId: ctx.schoolId }, { $set: { userId } });
+}
+
 /** Which collection a staff role's `staffId` must point into. */
 const STAFF_MODEL = {
   [ROLES.DRIVER]: Driver,
@@ -241,6 +262,12 @@ export async function createAccount(ctx, data, { req } = {}) {
     );
   }
 
+  // And both sides of the staff link. The seeder has always written the reverse
+  // one; this did not, so a login created here left `Driver.userId` null while a
+  // seeded one had it. `Teacher.userId` carries a unique partial index and the
+  // class scope resolves through it, so the asymmetry is not cosmetic.
+  await linkStaffRecord(ctx, data.role, links.staffId, created._id);
+
   await recordAudit({
     action: AUDIT_ACTION.USER_CREATED,
     req,
@@ -284,7 +311,10 @@ export async function updateAccount(ctx, id, data, { req } = {}) {
       contractorId: data.contractorId,
     });
 
-    if (data.staffId !== undefined) patch.staffId = links.staffId;
+    if (data.staffId !== undefined) {
+      patch.staffId = links.staffId;
+      await linkStaffRecord(ctx, role, links.staffId, before._id);
+    }
     if (data.contractorId !== undefined) patch.contractorId = links.contractorId;
 
     if (data.childStudentIds !== undefined) {

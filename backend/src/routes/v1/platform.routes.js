@@ -6,7 +6,7 @@
  * deliberately absent: these endpoints are the ones that are meaningful
  * *without* a school, which is the opposite of the rest of the API.
  *
- * `resolveTenant` still runs, so a platform operator who sends `x-school-id`
+ * `resolveTenant` still runs, so a system admin who sends `x-school-id`
  * gets that cross-tenant access audited like anywhere else.
  */
 import { Router } from 'express';

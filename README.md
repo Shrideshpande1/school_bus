@@ -16,7 +16,7 @@ Trip → TripStudents → Boarding / Offboarding / Incident events
 
 | Portal | Who | Core job |
 |---|---|---|
-| System Admin | Platform operator | Schools, subscriptions, platform health, logs |
+| System Admin | Runs the platform | Schools, subscriptions, platform health, logs |
 | School Admin | School staff | Fleet, people, routes, live operations, safety |
 | Contractor | Transport vendor | Only their own buses and crew |
 | Driver | Bus driver | Checklist, start/end trip, navigation, emergency |
@@ -81,7 +81,7 @@ Password for all of them: `Demo-Password-2026`
 
 | Role | Email | Lands on |
 |---|---|---|
-| Platform operator | `ops@platform.test` | Cross-tenant |
+| System admin | `ops@platform.test` | Cross-tenant |
 | School admin | `admin@xyzschool.test` | Fleet, people, routes, live map |
 | Transport manager | `transport@xyzschool.test` | Operations without user admin |
 | Contractor admin | `admin@abctransport.test` | Their own four buses |
@@ -115,6 +115,7 @@ npm run drive:crew          # the crew flow, including a real offline leg
 npm run drive:tracking      # live tracking, and parent data isolation
 npm run drive:notifications # fan-out, and per-recipient isolation
 npm run drive:onboarding    # creates a real school, administrator and parent
+npm run drive:journey       # the audit: empty database to completed trip
 ```
 
 The `drive:*` scripts launch Chromium against the running app. They exist
@@ -131,6 +132,8 @@ payloads rather than the rendered page — a screen that *displays* one bus whil
 .
 ├── CLAUDE.md      coding contract — read this first
 ├── AGENTS.md      agent operating rules
+├── ROADMAP.md     every capability by role, done or pending
+├── BUGS.md        the open defect register
 ├── PROGRESS.md    milestone tracker
 ├── docs/          architecture, database, RBAC, API, realtime, security, workflows
 ├── backend/       Express API, Socket.IO, BullMQ workers

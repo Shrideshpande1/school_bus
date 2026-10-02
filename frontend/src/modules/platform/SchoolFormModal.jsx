@@ -14,7 +14,7 @@ import { Alert, Button, Input, Modal } from '../../components/ui/index.js';
  * On create, the first administrator is part of the same form. A school with
  * nobody who can sign in is not a usable tenant — it would need a second step
  * that is easy to forget, and until it happened the only way in would be
- * another platform operator acting inside somebody else's school.
+ * another system admin acting inside somebody else's school.
  *
  * Status is deliberately absent. Suspending a tenant goes through its own
  * control, which asks for a reason, so it cannot happen as a side effect of

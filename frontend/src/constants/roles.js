@@ -20,7 +20,7 @@ export const ROLES = Object.freeze({
 
 /** Human labels. The enum name is never shown to a user. */
 export const ROLE_LABELS = Object.freeze({
-  SYSTEM_ADMIN: 'Platform administrator',
+  SYSTEM_ADMIN: 'System administrator',
   SCHOOL_ADMIN: 'School administrator',
   TRANSPORT_MANAGER: 'Transport manager',
   CONTRACTOR_ADMIN: 'Contractor',

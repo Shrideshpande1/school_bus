@@ -40,7 +40,7 @@ export const setAuthFailureHandler = (fn) => {
 };
 
 /* -------------------------------------------------------------------------- */
-/* Active school (platform operators only)                                    */
+/* Active school (system admins only)                                    */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -51,7 +51,7 @@ export const setAuthFailureHandler = (fn) => {
  *
  * Sending it for anyone else would be pointless and noisy: `resolveTenant`
  * treats a mismatching header as a cross-tenant attempt. So this is set only
- * when a platform operator picks a school.
+ * when a system admin picks a school.
  *
  * Kept in `sessionStorage` rather than memory so a page reload does not drop
  * the operator back out of the tenant they were working in. It is an id they

@@ -19,6 +19,7 @@ import { User } from '../models/User.js';
 import { SchoolClass } from '../models/SchoolClass.js';
 import { studentRepo } from '../repositories/index.js';
 import { createCrudService } from './crudService.js';
+import { classScopeFor, applyClassScope } from './teacherService.js';
 import { recordAudit } from './auditService.js';
 import { effectiveAssignmentsFor, assignmentHistoryFor } from './transportAssignmentService.js';
 import { AppError, notFound, conflict } from '../errors/AppError.js';
@@ -41,7 +42,7 @@ const crud = createCrudService({
 /* Reads                                                                      */
 /* -------------------------------------------------------------------------- */
 
-export function listStudents(ctx, query) {
+export async function listStudents(ctx, query) {
   const filters = parseFilters(query, {
     classId: asString,
     sectionId: asString,
@@ -49,8 +50,15 @@ export function listStudents(ctx, query) {
     isActive: asBoolean,
   });
 
+  /*
+   * A teacher sees their own classes and nothing else. The tenant has already
+   * been established; this is the relationship layer on top of it, and it is a
+   * no-op for every principal that is not class-scoped.
+   */
+  const classIds = await classScopeFor(ctx, ctx.actor);
+
   return studentRepo.list(ctx, {
-    filter: filters,
+    filter: applyClassScope(filters, classIds),
     query,
     populate: [{ path: 'classId', select: 'name level publicId sections' }],
     defaultSort: { lastName: 1, firstName: 1 },
@@ -74,6 +82,17 @@ export async function getStudent(ctx, id, { includeSensitive = false } = {}) {
     select,
     populate: [{ path: 'classId', select: 'name level publicId sections' }],
   });
+
+  /*
+   * "Not found" rather than "forbidden" for a child outside a teacher's
+   * classes — saying forbidden would confirm the record exists, which is the
+   * same reasoning `findByIdOrFail` already applies across tenants.
+   */
+  const classIds = await classScopeFor(ctx, ctx.actor);
+  if (classIds !== null) {
+    const studentClassId = String(student.classId?._id ?? student.classId ?? '');
+    if (!classIds.includes(studentClassId)) throw notFound('Student');
+  }
 
   const [assignments, parents] = await Promise.all([
     effectiveAssignmentsFor(ctx, student._id, { detailed: true }),

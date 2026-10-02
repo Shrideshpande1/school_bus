@@ -188,10 +188,18 @@ export const CARETAKERS = [
   { firstName: 'Shobha', lastName: 'Waghmare', phone: '+91 90000 20008', contractor: null },
 ];
 
+/**
+ * `classes` names the classes each teacher is responsible for. A teacher is
+ * scoped to them — the demo is only honest if the teacher login lands on a
+ * screen with something real on it, and if the *other* classes are visibly
+ * absent.
+ *
+ * Sharma takes two so the class switcher has something to switch between.
+ */
 export const TEACHERS = [
-  { title: 'Mrs', firstName: 'Meera', lastName: 'Sharma', email: 'sharma@xyzschool.test' },
-  { title: 'Mr', firstName: 'Anil', lastName: 'Kulkarni', email: 'kulkarni@xyzschool.test' },
-  { title: 'Mrs', firstName: 'Pooja', lastName: 'Rane', email: 'rane@xyzschool.test' },
+  { title: 'Mrs', firstName: 'Meera', lastName: 'Sharma', email: 'sharma@xyzschool.test', classes: ['1', '2'] },
+  { title: 'Mr', firstName: 'Anil', lastName: 'Kulkarni', email: 'kulkarni@xyzschool.test', classes: ['5'] },
+  { title: 'Mrs', firstName: 'Pooja', lastName: 'Rane', email: 'rane@xyzschool.test', classes: ['8', '10'] },
 ];
 
 /** Names drawn from the region, so the demo reads as a real school roll. */

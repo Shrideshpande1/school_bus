@@ -131,7 +131,7 @@ const schoolAdminPermissions = [
  * that role, whatever the UI shows.
  */
 export const ROLE_PERMISSIONS = Object.freeze({
-  // Platform operator. Cross-tenant, and every action is audited.
+  // System admin. Cross-tenant, and every action is audited.
   [ROLES.SYSTEM_ADMIN]: Object.freeze([
     ...new Set([
       ...schoolAdminPermissions,

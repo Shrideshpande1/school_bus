@@ -33,8 +33,10 @@ through all three:
 2. **Tenant** — `resolveTenant` derives `schoolId` from the principal. A
    `schoolId` in a header, body, query or route parameter is ignored, and a
    mismatch raises `TENANT_MISMATCH` plus a HIGH security event.
-3. **Relationship** — `requireOwnChild`, `requireOwnContractor`, and active-trip
-   checks. A parent holds `child.view`; that does not make every child viewable.
+3. **Relationship** — `requireOwnChild`, `requireOwnContractor`,
+   `teacherService.classScopeFor`, and active-trip checks. A parent holds `child.view`;
+   that does not make every child viewable. A teacher holds `student.view`; that does not
+   make every student in the school viewable.
 
 ### Why the driver cannot mark attendance
 

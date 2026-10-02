@@ -61,7 +61,7 @@ export const resolveTenant = asyncHandler(async (req, _res, next) => {
   }
 
   /* ---------------------------------------------------------------------- */
-  /* Platform operators: may act inside a tenant, but must name it.          */
+  /* System admins: may act inside a tenant, but must name it.               */
   /* ---------------------------------------------------------------------- */
   if (!claimed) {
     // Legitimate for platform-wide endpoints; `requireTenant` catches the rest.
@@ -115,7 +115,7 @@ export const requireTenant = (req, _res, next) => {
   return next();
 };
 
-/** Restricts an endpoint to platform operators. */
+/** Restricts an endpoint to system admins. */
 export const requirePlatformScope = (req, _res, next) => {
   if (!req.user?.permissions.has(PERMISSIONS.CROSS_TENANT_ACCESS)) {
     return next(forbidden('This endpoint is restricted to platform administrators.'));

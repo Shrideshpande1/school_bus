@@ -920,7 +920,7 @@ function AuditTab() {
             onChange={(e) => setCrossTenantOnly(e.target.value)}
             options={[
               { value: '', label: 'Everyone' },
-              { value: 'true', label: 'Platform operators only' },
+              { value: 'true', label: 'System administrators only' },
             ]}
           />
           <Select

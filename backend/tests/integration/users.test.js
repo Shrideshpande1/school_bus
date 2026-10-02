@@ -205,6 +205,58 @@ describe('relationship links', () => {
     expect(res.status).toBe(404);
   });
 
+  /**
+   * Both directions, together. `User.staffId` is what the request path reads;
+   * the reverse is what lets a lookup start from the staff record, which the
+   * teacher class scope does. The seeder has always written both; this surface
+   * wrote only one, so a UI-created login and a seeded one differed.
+   */
+  it('points the staff record back at the account', async () => {
+    const driver = await Driver.create({
+      schoolId: fx.schoolA._id,
+      firstName: 'Ravi',
+      lastName: 'K',
+    });
+
+    const res = await adminA
+      .post('/users')
+      .send(newParent({ role: 'DRIVER', staffId: String(driver._id) }));
+
+    expect(res.status).toBe(201);
+
+    const created = await models.User.findOne({ email: 'new.parent@alpha.test' }).lean();
+    expect(String(created.staffId)).toBe(String(driver._id));
+
+    const linked = await Driver.findById(driver._id).lean();
+    expect(String(linked.userId)).toBe(String(created._id));
+  });
+
+  it('releases the previous staff record when a login is moved', async () => {
+    const [first, second] = await Promise.all([
+      Driver.create({ schoolId: fx.schoolA._id, firstName: 'Ravi', lastName: 'K' }),
+      Driver.create({ schoolId: fx.schoolA._id, firstName: 'Sunil', lastName: 'P' }),
+    ]);
+
+    const created = await adminA
+      .post('/users')
+      .send(newParent({ role: 'DRIVER', staffId: String(first._id) }));
+
+    const moved = await adminA
+      .patch(`/users/${created.body.data.user._id}`)
+      .send({ staffId: String(second._id) });
+    expect(moved.status).toBe(200);
+
+    // The unique partial index on `userId` means the old holder must be cleared
+    // rather than left pointing at an account that has moved on.
+    const [before, after] = await Promise.all([
+      Driver.findById(first._id).lean(),
+      Driver.findById(second._id).lean(),
+    ]);
+
+    expect(before.userId).toBeNull();
+    expect(after.userId).toBeTruthy();
+  });
+
   it('refuses a staff record from another school', async () => {
     const driver = await Driver.create({
       schoolId: fx.schoolB._id,

@@ -331,7 +331,16 @@ async function seed({ fresh }) {
     const existing = await Teacher.findOne({ schoolId: school._id, email: spec.email });
     if (existing) continue;
 
-    const teacher = await Teacher.create({ schoolId: school._id, ...spec });
+    const { classes: classNames = [], ...teacherSpec } = spec;
+
+    const teacher = await Teacher.create({
+      schoolId: school._id,
+      ...teacherSpec,
+      // What scopes them. Without it a teacher signs in to an empty screen.
+      assignments: classNames
+        .filter((name) => classes[name])
+        .map((name, index) => ({ classId: classes[name]._id, isClassTeacher: index === 0 })),
+    });
     const user = await ensureUser({
       role: ROLES.TEACHER,
       email: spec.email,
@@ -340,6 +349,14 @@ async function seed({ fresh }) {
       staffId: teacher._id,
     });
     await Teacher.updateOne({ _id: teacher._id }, { $set: { userId: user._id } });
+
+    // Every class names its class teacher, so the link reads from both ends.
+    if (classNames[0] && classes[classNames[0]]) {
+      await SchoolClass.updateOne(
+        { _id: classes[classNames[0]]._id },
+        { $set: { classTeacherId: teacher._id } },
+      );
+    }
   }
 
   let systemAdmin = await User.findOne({ role: ROLES.SYSTEM_ADMIN, email: 'ops@platform.test' });
@@ -348,8 +365,8 @@ async function seed({ fresh }) {
       role: ROLES.SYSTEM_ADMIN,
       email: 'ops@platform.test',
       password: DEMO_PASSWORD,
-      firstName: 'Platform',
-      lastName: 'Operator',
+      firstName: 'System',
+      lastName: 'Admin',
     });
     accounts.push({ role: ROLES.SYSTEM_ADMIN, email: 'ops@platform.test' });
   }
@@ -508,7 +525,7 @@ async function report(school, accounts) {
 
   // One per role, so every part of the product can be signed into.
   const headline = [
-    ['Platform operator', 'ops@platform.test'],
+    ['System admin', 'ops@platform.test'],
     ['School admin', 'admin@xyzschool.test'],
     ['Transport manager', 'transport@xyzschool.test'],
     ['Contractor admin', `admin@${CONTRACTORS[0].key}transport.test`],
