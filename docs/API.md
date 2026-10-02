@@ -316,6 +316,13 @@ revoked and a CRITICAL security event is written. See `docs/SECURITY.md`.
 derived from the authenticated principal; supplying the header is only permitted
 when it matches, and a mismatch is a `TENANT_MISMATCH` plus a security event.
 
+A school id that no longer exists answers **`TENANT_NOT_FOUND` (404)**, not a
+generic `NOT_FOUND`. The distinction is load-bearing: the frontend persists the
+chosen school, that id can outlive the school, and every later request would
+then fail — including the one that lists the schools. On this code the client
+clears the stored id and retries once without it. It must not do that for a
+plain 404, because a missing student is one too.
+
 Authorized use is not silent either: every request carrying the header writes a
 `CROSS_TENANT_ATTEMPT` record with `detail.authorized: true` and `LOW` severity,
 which is what `excludeAuthorized` on the security log filters out.

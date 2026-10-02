@@ -171,6 +171,35 @@ api.interceptors.response.use(
       }
     }
 
+    /**
+     * The stored school no longer exists — drop it and retry once.
+     *
+     * `x-school-id` is persisted so a system admin stays in the tenant they
+     * were working in across a reload. That id can outlive the school: it is
+     * deleted, or the database is reseeded underneath a browser that still has
+     * the tab open. Every subsequent request then carries an id the server
+     * refuses, *including the request that lists the schools* — so the one
+     * control that could fix it is itself broken, and there is no way out
+     * except clearing storage by hand.
+     *
+     * Clearing it here makes that self-healing: the retry goes out with no
+     * tenant header, which for a system admin is the platform plane, which is
+     * exactly where they can pick a school again.
+     */
+    const staleTenant =
+      // Keyed on the code, never on the 404 alone: "that student does not
+      // exist" is also a 404 and must not drop the tenant.
+      (code === 'TENANT_NOT_FOUND' || code === 'TENANT_REQUIRED') &&
+      Boolean(config?.headers?.['x-school-id']) &&
+      !config?._tenantRetried;
+
+    if (staleTenant) {
+      setActiveSchoolId(null);
+      config._tenantRetried = true;
+      delete config.headers['x-school-id'];
+      return api(config);
+    }
+
     if (response.status === 401 && !isAuthRoute) {
       clearAccessToken();
       onAuthFailure(code);

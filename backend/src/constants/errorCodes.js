@@ -22,6 +22,10 @@ export const ERROR_CODES = Object.freeze({
   FORBIDDEN: 'FORBIDDEN',
   TENANT_MISMATCH: 'TENANT_MISMATCH',
   TENANT_REQUIRED: 'TENANT_REQUIRED',
+  /** The named school does not exist. Distinct from a missing resource *within*
+      a school, so a client can tell "your stored tenant is stale" from "that
+      student is not here" and self-heal only the first. */
+  TENANT_NOT_FOUND: 'TENANT_NOT_FOUND',
   RELATIONSHIP_REQUIRED: 'RELATIONSHIP_REQUIRED',
 
   // Input
@@ -77,6 +81,7 @@ export const ERROR_STATUS = Object.freeze({
   [ERROR_CODES.FORBIDDEN]: 403,
   [ERROR_CODES.TENANT_MISMATCH]: 403,
   [ERROR_CODES.TENANT_REQUIRED]: 400,
+  [ERROR_CODES.TENANT_NOT_FOUND]: 404,
   [ERROR_CODES.RELATIONSHIP_REQUIRED]: 403,
 
   [ERROR_CODES.VALIDATION_ERROR]: 422,

@@ -19,6 +19,8 @@ import {
   clearAccessToken,
   getAccessToken,
   setAuthFailureHandler,
+  setActiveSchoolId,
+  getActiveSchoolId,
   normalizeError,
 } from '../src/api/client.js';
 
@@ -30,6 +32,7 @@ beforeEach(() => {
   mock = new MockAdapter(api);
   refreshMock = new MockAdapter(refreshClient);
   clearAccessToken();
+  setActiveSchoolId(null);
   setAuthFailureHandler(() => {});
 });
 
@@ -284,5 +287,74 @@ describe('silent refresh', () => {
 
     // The original plus exactly one retry.
     expect(busCalls).toBe(2);
+  });
+});
+
+/**
+ * A system admin's chosen school is persisted in the browser, so it can outlive
+ * the school itself — deleted, or the database reseeded under an open tab.
+ * Every later request then carries an id the server refuses, **including the
+ * one that lists the schools**, so the only control that could fix it is itself
+ * broken and the user is stuck until they clear storage by hand.
+ */
+describe('a stale active school heals itself', () => {
+  it('drops the stored school and retries without it', async () => {
+    setActiveSchoolId('6abfea56e593c6290752fb64');
+    setAccessToken('token');
+
+    let attempts = 0;
+    mock.onGet('/buses').reply((config) => {
+      attempts += 1;
+      if (config.headers['x-school-id']) {
+        return [404, { success: false, error: { code: 'TENANT_NOT_FOUND', message: 'gone' } }];
+      }
+      return [200, { success: true, data: [] }];
+    });
+
+    const res = await api.get('/buses');
+
+    expect(attempts).toBe(2);
+    expect(res.data.success).toBe(true);
+    expect(getActiveSchoolId()).toBeNull();
+  });
+
+  it('retries only once, so a persistent failure does not loop', async () => {
+    setActiveSchoolId('6abfea56e593c6290752fb64');
+    setAccessToken('token');
+
+    let attempts = 0;
+    mock.onGet('/buses').reply(() => {
+      attempts += 1;
+      return [404, { success: false, error: { code: 'TENANT_NOT_FOUND', message: 'gone' } }];
+    });
+
+    await expect(api.get('/buses')).rejects.toMatchObject({ code: 'TENANT_NOT_FOUND' });
+    expect(attempts).toBe(2);
+  });
+
+  /** The reason this keys on the error code rather than the 404. */
+  it('leaves the school alone when an ordinary record is missing', async () => {
+    setActiveSchoolId('6abfea56e593c6290752fb64');
+    setAccessToken('token');
+
+    mock
+      .onGet('/students/nope')
+      .reply(404, { success: false, error: { code: 'NOT_FOUND', message: 'Student was not found.' } });
+
+    await expect(api.get('/students/nope')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(getActiveSchoolId()).toBe('6abfea56e593c6290752fb64');
+  });
+
+  it('does nothing when no school was being sent', async () => {
+    setAccessToken('token');
+
+    let attempts = 0;
+    mock.onGet('/platform/summary').reply(() => {
+      attempts += 1;
+      return [400, { success: false, error: { code: 'TENANT_REQUIRED', message: 'needs a school' } }];
+    });
+
+    await expect(api.get('/platform/summary')).rejects.toMatchObject({ code: 'TENANT_REQUIRED' });
+    expect(attempts).toBe(1);
   });
 });

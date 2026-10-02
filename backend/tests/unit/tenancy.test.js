@@ -163,13 +163,21 @@ describe('resolveTenant', () => {
       expect(err.code).toBe('TENANT_REQUIRED');
     });
 
-    it('is refused a school that does not exist', async () => {
+    /**
+     * Its own code, not a plain NOT_FOUND. A system admin's chosen school is
+     * persisted in their browser and can outlive the school — deleted, or the
+     * database reseeded under an open tab. The client clears the stored id and
+     * retries when it sees this, which it must not do for a generic 404: "that
+     * student does not exist" has to leave the tenant alone.
+     */
+    it('is refused a school that does not exist, with a code a client can act on', async () => {
       const req = mockReq(principalFor(fx.systemAdmin), {
         headers: { 'x-school-id': '0'.repeat(24) },
       });
       const err = await run(resolveTenant, req);
 
-      expect(err.code).toBe('NOT_FOUND');
+      expect(err.code).toBe('TENANT_NOT_FOUND');
+      expect(err.code).not.toBe('NOT_FOUND');
     });
 
     it('is refused a malformed school identifier', async () => {

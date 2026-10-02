@@ -75,7 +75,17 @@ export const resolveTenant = asyncHandler(async (req, _res, next) => {
 
   const school = await School.findById(claimed).select('_id name status');
   if (!school) {
-    throw new AppError(ERROR_CODES.NOT_FOUND, 'School was not found.');
+    /*
+     * Its own code, not a plain NOT_FOUND. A system admin's chosen school is
+     * persisted in the browser and can outlive the school itself — deleted, or
+     * the database reseeded under an open tab. The client clears the stored id
+     * and retries when it sees this, which it cannot safely do for a generic
+     * 404: "that student does not exist" must not drop the tenant.
+     */
+    throw new AppError(
+      ERROR_CODES.TENANT_NOT_FOUND,
+      'That school no longer exists. Choose another to continue.',
+    );
   }
 
   // Cross-tenant access is permitted, never silent (docs/RBAC.md).

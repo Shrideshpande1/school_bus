@@ -197,6 +197,35 @@ Asia/Kolkata (UTC+5:30); it bites the first tenant that is not.
 
 ## Fixed
 
+### B-15 · High · A stale active school locked a System Admin out — *fixed*
+**Roadmap:** SA-05
+
+Reported: signing in as `ops@platform.test` answered **"School was not found."**
+
+`x-school-id` is persisted in `sessionStorage` so a System Admin stays in the
+tenant they were working in across a reload. That id can outlive the school —
+deleted, or the database reseeded under a browser with the tab still open. Every
+later request then carried an id the server refused, **including the request that
+lists the schools**, so the one control that could have fixed it was itself
+broken. There was no way out but clearing storage by hand.
+
+Caused by `npm run seed -- --fresh` during M9, which drops the database.
+
+**Fixed.** Two halves, and the split is the point:
+
+- The server now answers `TENANT_NOT_FOUND` (404) rather than a generic
+  `NOT_FOUND`, so a client can tell *"your stored tenant is stale"* from *"that
+  student is not here"*.
+- The API client clears the stored id and retries once on that code. The retry
+  goes out with no tenant header, which for a System Admin is the platform
+  plane — exactly where they can pick a school again.
+
+Keyed on the code, never the 404 alone: a missing student is also a 404 and must
+not drop the tenant. Four tests in `frontend/tests/apiClient.test.js` cover
+healing, the single retry, the missing-record case, and the no-header case.
+
+---
+
 ### B-01 · High · The teacher role was broken on arrival
 **Roadmap:** TE-01, TE-02
 
