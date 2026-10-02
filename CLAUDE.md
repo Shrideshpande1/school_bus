@@ -71,6 +71,7 @@ Trip -> TripStudents -> Boarding/Offboarding/Incident events
 ├── CLAUDE.md        this file — the coding contract
 ├── AGENTS.md        agent operating rules
 ├── PROGRESS.md      milestone tracker, updated every milestone
+├── CREDENTIALS.md   demo accounts — development only
 ├── docs/            domain documentation (the working copies)
 ├── backend/         Express API, Socket.IO, BullMQ workers
 ├── frontend/        React SPA (admin, crew, parent portals)
@@ -129,6 +130,8 @@ OpenStreetMap tiles.
 | backend | `npm run lint` | ESLint |
 | backend | `npm run seed` | Reset and seed the demo tenant |
 | backend | `npm run simulate` | Drive seeded buses along their routes |
+| backend | `npm run seed:trip` | Today's trips; `-- --start` runs them |
+| backend | `npm run verify:logins` | Check every role can still sign in |
 | frontend | `npm run dev` | Vite dev server |
 | frontend | `npm run build` | Production build |
 | frontend | `npm test` | Vitest + Testing Library |

@@ -22,6 +22,7 @@
     "simulate": "npm --prefix backend run simulate",
     "drive": "npm --prefix frontend run drive",
     "drive:crew": "npm --prefix frontend run drive:crew",
-    "drive:tracking": "npm --prefix frontend run drive:tracking"
+    "drive:tracking": "npm --prefix frontend run drive:tracking",
+    "verify:logins": "npm --prefix backend run verify:logins"
   }
 }

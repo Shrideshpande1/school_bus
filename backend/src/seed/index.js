@@ -267,6 +267,25 @@ async function seed({ fresh }) {
   await ensureUser({ role: ROLES.TRANSPORT_MANAGER, email: 'transport@xyzschool.test', firstName: 'Sunil', lastName: 'Rathod' });
 
   /*
+   * One administrator per contractor.
+   *
+   * `contractorId` is what narrows them to their own fleet — the permission set
+   * alone does not. Without these accounts the contractor role cannot be signed
+   * into at all, so the scoping that distinguishes it is never exercised by
+   * anyone actually using the product.
+   */
+  for (const spec of CONTRACTORS) {
+    await ensureUser({
+      role: ROLES.CONTRACTOR_ADMIN,
+      email: `admin@${spec.key}transport.test`,
+      firstName: spec.contactPerson.split(' ')[0],
+      lastName: spec.contactPerson.split(' ').slice(1).join(' '),
+      phone: spec.phone,
+      contractorId: contractors[spec.key]._id,
+    });
+  }
+
+  /*
    * Every crew member gets a login, linked to their staff record by `staffId`.
    *
    * Not a convenience: tracking ingest checks that the reporter is crew on the
@@ -487,14 +506,16 @@ async function report(school, accounts) {
 
   log(`\nSign in with the password: ${DEMO_PASSWORD}\n`);
 
+  // One per role, so every part of the product can be signed into.
   const headline = [
+    ['Platform operator', 'ops@platform.test'],
     ['School admin', 'admin@xyzschool.test'],
     ['Transport manager', 'transport@xyzschool.test'],
+    ['Contractor admin', `admin@${CONTRACTORS[0].key}transport.test`],
     ['Driver', 'rahul.patil@xyzschool.test'],
     ['Caretaker', 'sneha.jadhav@xyzschool.test'],
     ['Teacher', 'sharma@xyzschool.test'],
     ['Parent (3 children)', FEATURED_PARENT.email],
-    ['Platform operator', 'ops@platform.test'],
   ];
 
   const width = Math.max(...headline.map(([label]) => label.length));

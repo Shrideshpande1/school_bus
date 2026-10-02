@@ -81,16 +81,18 @@ Password for all of them: `Demo-Password-2026`
 
 | Role | Email | Lands on |
 |---|---|---|
+| Platform operator | `ops@platform.test` | Cross-tenant |
 | School admin | `admin@xyzschool.test` | Fleet, people, routes, live map |
 | Transport manager | `transport@xyzschool.test` | Operations without user admin |
+| Contractor admin | `admin@abctransport.test` | Their own four buses |
 | Driver | `rahul.patil@xyzschool.test` | Crew app — vehicle check, start trip |
 | Caretaker | `sneha.jadhav@xyzschool.test` | Crew app — student manifest |
 | Teacher | `sharma@xyzschool.test` | Their own classes |
 | Parent | `deshpande@example.test` | Three children, on three buses |
-| Platform operator | `ops@platform.test` | Cross-tenant |
 
-The driver and caretaker accounts are crew on BUS-001. Every other crew member
-has a login too — `firstname.lastname@xyzschool.test`.
+All 60 accounts, a suggested walkthrough and what to look for are in
+**[CREDENTIALS.md](CREDENTIALS.md)**. `npm run verify:logins` signs in as one per
+role and fails if any has drifted.
 
 | Service | URL |
 |---|---|

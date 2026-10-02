@@ -17,7 +17,8 @@
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
     "test:watch": "vitest",
-    "seed:trip": "node --env-file=.env src/seed/resetTrips.js"
+    "seed:trip": "node --env-file=.env src/seed/resetTrips.js",
+    "verify:logins": "node --env-file=.env src/seed/verifyLogins.js"
   },
   "dependencies": {
     "bullmq": "^5.34.2",
