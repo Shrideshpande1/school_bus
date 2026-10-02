@@ -244,6 +244,25 @@ a parent signed in beside it sees only their own three children's buses.
 | Seeder filled the first bus on each route to capacity | Correct behaviour from `assignStudent`, but it left half the fleet empty — not how a school balances a route. |
 | Only one crew member had a login | Seven of eight buses could not report a position, because ingest requires the reporter to be crew on the trip. A seed that demonstrates a broken fleet demonstrates nothing. |
 | Fleet map left a band of white | The bus list column grows with the fleet; a fixed map height only looked right with one bus. |
+| Simulator walked legs with a stale length | It subtracted the *first* leg's length repeatedly, so a bus crossed its route in a handful of ticks. |
+| `--deviate` raised nothing at high speed | Correct behaviour — the run finished before the 180s grace period. The simulator now measures the real route and says so, rather than letting someone conclude the detector is broken. |
+
+### Acceptance run
+Against a live stack, all passing:
+
+| Check | Result |
+|---|---|
+| MongoDB replica set PRIMARY, `/ready` green | ✅ |
+| Cross-tenant read refused + HIGH security log | `TENANT_MISMATCH` |
+| Parent listing students | `FORBIDDEN` |
+| Parent fleet positions | 3 of 8 buses — their own children's |
+| Driver holds `student.board` | `false` (holds `trip.start`) |
+| Triple-tapped boarding | 3 requests, 1 event stored |
+| Completing with a child aboard | `RECONCILIATION_INCOMPLETE`, names them |
+| Caretaker override | `FORBIDDEN` |
+| Admin override | Completed, reason recorded permanently |
+| Restarting a completed trip | `INVALID_TRIP_TRANSITION` |
+| Route deviation at 0.6× | 508 m off route, raised after 185s |
 
 ---
 

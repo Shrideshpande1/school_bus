@@ -26,7 +26,7 @@ import { BusDevice } from '../models/BusDevice.js';
 import { Caretaker } from '../models/Caretaker.js';
 import { User } from '../models/User.js';
 import { TRIP_ACTIVE_STATUSES } from '../constants/domain.js';
-import { fromPoint, distanceMeters, interpolate, bearingDegrees } from '../utils/geo.js';
+import { fromPoint, distanceMeters, interpolate, bearingDegrees, pathLengthMeters } from '../utils/geo.js';
 
 const API = process.env.SIMULATOR_API ?? `http://localhost:${env.PORT}${env.API_PREFIX}`;
 const PASSWORD = process.env.DEMO_PASSWORD ?? 'Demo-Password-2026';
@@ -116,27 +116,32 @@ function* drive(points, { metresPerTick, deviate, startOffsetMetres = 0 }) {
   }
 
   while (leg < points.length - 1) {
-    const from = points[leg];
-    const to = points[leg + 1];
-    const legLength = distanceMeters(from, to);
+    along += metresPerTick;
 
+    /*
+     * Advance past any legs this tick has covered, re-measuring each one.
+     *
+     * Subtracting the *first* leg's length repeatedly is the obvious mistake
+     * here, and it makes a bus with short legs cross the whole route in a
+     * handful of ticks — which looked like the route being wrong rather than
+     * the walk being wrong.
+     */
+    let legLength = distanceMeters(points[leg], points[leg + 1]);
+
+    while (leg < points.length - 1 && along >= legLength) {
+      along -= legLength;
+      leg += 1;
+      if (leg >= points.length - 1) break;
+      legLength = distanceMeters(points[leg], points[leg + 1]);
+    }
+
+    if (leg >= points.length - 1) break;
     if (legLength === 0) {
       leg += 1;
       continue;
     }
 
-    along += metresPerTick;
-
-    while (along >= legLength && leg < points.length - 1) {
-      along -= legLength;
-      leg += 1;
-      if (leg >= points.length - 1) break;
-    }
-
-    if (leg >= points.length - 1) break;
-
-    const fraction = along / distanceMeters(points[leg], points[leg + 1]);
-    const position = interpolate(points[leg], points[leg + 1], fraction);
+    const position = interpolate(points[leg], points[leg + 1], along / legLength);
 
     /*
      * An optional wrong turn, roughly 40% of the way along: far enough east to
@@ -200,9 +205,43 @@ async function run() {
     runner.startOffsetMetres = index * 600;
   }
 
+  warnIfTooFastForDeviation(runners);
+
   await Promise.all(runners.map(driveTrip));
 
   log('\nAll trips finished their routes.');
+}
+
+/**
+ * A deviation is confirmed only after the bus has been off route for
+ * ROUTE_DEVIATION_GRACE_SECONDS of *real* time — the gate that stops a parked
+ * lorry raising an alert. At high speed the run finishes before that elapses
+ * and nothing is raised, which reads as a broken detector rather than a working
+ * one. Say so rather than letting someone draw that conclusion.
+ *
+ * Measured from the actual route geometry: these routes are about 1.4 km, and a
+ * hardcoded guess made the advice wrong in both directions.
+ */
+function warnIfTooFastForDeviation(runners) {
+  if (!DEVIATE || runners.length === 0) return;
+
+  const metresPerSecond = (BUS_SPEED_KMH * 1000) / 3600;
+  // The shortest route finishes first, so it governs.
+  const shortest = Math.min(...runners.map((r) => pathLengthMeters(r.points)));
+  const runSeconds = Math.round(shortest / metresPerSecond / SPEED_MULTIPLIER);
+
+  log(`  Shortest route: ${(shortest / 1000).toFixed(1)} km — about ${runSeconds}s at ${SPEED_MULTIPLIER}x.`);
+  log(`  Deviations are confirmed after ${env.ROUTE_DEVIATION_GRACE_SECONDS}s off route.`);
+
+  if (runSeconds < env.ROUTE_DEVIATION_GRACE_SECONDS * 1.4) {
+    // 1.4x the grace period leaves room for the deviation to begin mid-route.
+    const suggested = shortest / metresPerSecond / (env.ROUTE_DEVIATION_GRACE_SECONDS * 1.4);
+    log(
+      `  The run finishes first at this speed, so nothing will be raised. ` +
+        `Use --speed ${suggested >= 1 ? Math.floor(suggested) : suggested.toFixed(2)} or slower.`,
+    );
+  }
+  log('');
 }
 
 async function prepare(trip, school) {
