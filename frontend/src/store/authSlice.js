@@ -10,7 +10,15 @@
  * server never trusts them back — hiding a button is not authorization (ADR-009).
  */
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import { api, setAccessToken, clearAccessToken, unwrap, normalizeError } from '../api/client.js';
+import {
+  api,
+  setAccessToken,
+  clearAccessToken,
+  setActiveSchoolId,
+  getActiveSchoolId,
+  unwrap,
+  normalizeError,
+} from '../api/client.js';
 
 const initialState = {
   user: null,
@@ -92,7 +100,35 @@ export const logout = createAsyncThunk('auth/logout', async () => {
     // Signing out locally must succeed even if the server call does not.
   }
   clearAccessToken();
+  // The next person to sign in on this machine must not inherit a tenant.
+  setActiveSchoolId(null);
 });
+
+/**
+ * Enter a school as a platform operator, or leave it.
+ *
+ * Changing tenant changes what every open screen is looking at, so this
+ * re-reads `/auth/me` rather than guessing: the server is the thing that
+ * decides which school the header resolved to, and it is also where the access
+ * is audited. Passing `null` returns the operator to the platform plane.
+ */
+export const selectActiveSchool = createAsyncThunk(
+  'auth/selectSchool',
+  async (schoolId, { rejectWithValue }) => {
+    const previous = getActiveSchoolId();
+    setActiveSchoolId(schoolId);
+
+    try {
+      const me = unwrap(await api.get('/auth/me'));
+      return { user: me.user, permissions: me.permissions, tenant: me.tenant };
+    } catch (err) {
+      // A school that no longer exists would otherwise leave every subsequent
+      // request sending a header the server refuses.
+      setActiveSchoolId(previous);
+      return rejectWithValue(normalizeError(err));
+    }
+  },
+);
 
 /* -------------------------------------------------------------------------- */
 /* Slice                                                                      */
@@ -164,6 +200,15 @@ const authSlice = createSlice({
       .addCase(logout.fulfilled, (state) => {
         unauthenticated(state);
         state.error = null;
+      })
+
+      .addCase(selectActiveSchool.fulfilled, (state, { payload }) => {
+        state.user = payload.user;
+        state.permissions = payload.permissions ?? [];
+        state.tenant = payload.tenant ?? null;
+      })
+      .addCase(selectActiveSchool.rejected, (state, { payload }) => {
+        state.error = payload ?? { message: 'That school could not be opened.' };
       });
   },
 });
@@ -173,6 +218,8 @@ export const { sessionExpired, clearError } = authSlice.actions;
 /* Selectors ----------------------------------------------------------------- */
 
 export const selectUser = (state) => state.auth.user;
+/** The school the next request will act in. Null for an operator on the platform plane. */
+export const selectTenant = (state) => state.auth.tenant;
 export const selectAuthStatus = (state) => state.auth.status;
 export const selectAuthError = (state) => state.auth.error;
 export const selectAuthConfig = (state) => state.auth.config;

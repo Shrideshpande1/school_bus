@@ -5,11 +5,13 @@ import clsx from 'clsx';
 import { Menu, X, LogOut, User as UserIcon, Bus } from 'lucide-react';
 
 import { useAuth, usePermission } from '../hooks/useAuth.js';
-import { logout } from '../store/authSlice.js';
+import { logout, selectTenant } from '../store/authSlice.js';
 import { toggleSidebar, selectSidebarOpen } from '../store/uiSlice.js';
 import { roleLabel } from '../constants/roles.js';
 import { IconButton } from '../components/ui/index.js';
 import { ToastRegion } from '../components/layout/ToastRegion.jsx';
+import { SchoolSwitcher } from '../modules/platform/SchoolSwitcher.jsx';
+import { PERMISSIONS as P } from '../constants/permissions.js';
 
 /**
  * Shell for the desk-based portals: school admin, transport manager, contractor,
@@ -25,7 +27,12 @@ export function AppLayout({ navigation = [], title }) {
   const location = useLocation();
   const sidebarOpen = useSelector(selectSidebarOpen);
   const { user } = useAuth();
-  const { canAny } = usePermission();
+  const { can, canAny } = usePermission();
+  const tenant = useSelector(selectTenant);
+
+  // Only a platform operator can be signed in with no school of their own.
+  const isOperator = can(P.CROSS_TENANT_ACCESS);
+  const hasTenant = Boolean(tenant?.schoolId);
 
   // Close the mobile drawer on navigation, or it covers the page just opened.
   useEffect(() => {
@@ -33,6 +40,7 @@ export function AppLayout({ navigation = [], title }) {
   }, [location.pathname, dispatch]);
 
   const visible = navigation
+    .filter((section) => !section.tenantScoped || hasTenant)
     .map((section) => ({
       ...section,
       items: section.items.filter((item) => !item.permissions || canAny(...item.permissions)),
@@ -122,8 +130,12 @@ export function AppLayout({ navigation = [], title }) {
           />
 
           <div className="min-w-0 flex-1">
-            {user?.school?.name && (
-              <p className="truncate text-sm font-medium text-slate-900">{user.school.name}</p>
+            {isOperator ? (
+              <SchoolSwitcher />
+            ) : (
+              user?.school?.name && (
+                <p className="truncate text-sm font-medium text-slate-900">{user.school.name}</p>
+              )
             )}
           </div>
 

@@ -19,6 +19,7 @@ import { createBrowserRouter } from 'react-router-dom';
 import {
   Bus,
   Building2,
+  Globe,
   LayoutDashboard,
   MapPin,
   Radio,
@@ -45,6 +46,9 @@ const ContractorsPage = lazy(() => import('../modules/contractors/ContractorsPag
 const RoutesPage = lazy(() => import('../modules/routes/RoutesPage.jsx'));
 const StudentsPage = lazy(() => import('../modules/students/StudentsPage.jsx'));
 const LiveFleetPage = lazy(() => import('../modules/tracking/LiveFleetPage.jsx'));
+const TripsPage = lazy(() => import('../modules/trips/TripsPage.jsx'));
+const PeoplePage = lazy(() => import('../modules/people/PeoplePage.jsx'));
+const PlatformPage = lazy(() => import('../modules/platform/PlatformPage.jsx'));
 const SafetyPage = lazy(() => import('../modules/safety/SafetyPage.jsx'));
 const OperationsDashboard = lazy(() => import('../modules/dashboard/OperationsDashboard.jsx'));
 const CrewTripPage = lazy(() => import('../modules/crew/CrewTripPage.jsx'));
@@ -55,10 +59,18 @@ const FamilyPage = lazy(() => import('../modules/parent/FamilyPage.jsx'));
 const FamilyTrackPage = lazy(() => import('../modules/parent/FamilyTrackPage.jsx'));
 const NotificationsPage = lazy(() => import('../modules/parent/NotificationsPage.jsx'));
 
-/** Sidebar definition for the desk portals. Filtered by permission at render. */
+/**
+ * Sidebar definition for the desk portals. Filtered by permission at render.
+ *
+ * `tenantScoped` marks a group whose screens are meaningless without a school.
+ * Only a platform operator can be signed in without one, and for them those
+ * groups are hidden until they pick a school — offering a link that can only
+ * answer "this endpoint requires a school" is worse than not offering it.
+ */
 const adminNavigation = [
   {
     label: 'Operations',
+    tenantScoped: true,
     items: [
       { to: '/dashboard', end: true, label: 'Dashboard', icon: LayoutDashboard },
       { to: '/live', label: 'Live fleet', icon: Radio, permissions: [P.LIVE_LOCATION_VIEW] },
@@ -68,6 +80,7 @@ const adminNavigation = [
   },
   {
     label: 'Fleet',
+    tenantScoped: true,
     items: [
       { to: '/buses', label: 'Buses', icon: Bus, permissions: [P.BUS_VIEW] },
       { to: '/contractors', label: 'Contractors', icon: Building2, permissions: [P.CONTRACTOR_VIEW] },
@@ -76,9 +89,20 @@ const adminNavigation = [
   },
   {
     label: 'People',
+    tenantScoped: true,
     items: [
       { to: '/students', label: 'Students', icon: Users, permissions: [P.STUDENT_VIEW] },
       { to: '/people', label: 'Staff & parents', icon: UserCog, permissions: [P.DRIVER_VIEW, P.PARENT_VIEW] },
+    ],
+  },
+  /*
+   * Only a platform operator sees this group at all; for everyone else the
+   * whole section is filtered out rather than rendered empty.
+   */
+  {
+    label: 'Platform',
+    items: [
+      { to: '/platform', label: 'All schools', icon: Globe, permissions: [P.CROSS_TENANT_ACCESS] },
     ],
   },
 ];
@@ -94,17 +118,6 @@ const gated = (permissions, element, { requireAll = false } = {}) => (
     {screen(element)}
   </RequirePermission>
 );
-
-/**
- * Screens still to be built share one module, so each is pulled out by name.
- * They disappear from here as the milestones that own them land.
- */
-const pending = (name) => {
-  const Pending = lazy(() =>
-    import('../modules/dashboard/Placeholders.jsx').then((m) => ({ default: m[name] })),
-  );
-  return <Pending />;
-};
 
 export const router = createBrowserRouter([
   {
@@ -129,14 +142,14 @@ export const router = createBrowserRouter([
             children: [
               { path: 'dashboard', element: screen(<OperationsDashboard />) },
               { path: 'live', element: gated([P.LIVE_LOCATION_VIEW], <LiveFleetPage />) },
-              { path: 'trips', element: gated([P.TRIP_VIEW], pending('TripsPage')) },
+              { path: 'trips', element: gated([P.TRIP_VIEW], <TripsPage />) },
               { path: 'safety', element: gated([P.INCIDENT_VIEW, P.EMERGENCY_VIEW], <SafetyPage />) },
               { path: 'buses', element: gated([P.BUS_VIEW], <BusesPage />) },
               { path: 'contractors', element: gated([P.CONTRACTOR_VIEW], <ContractorsPage />) },
               { path: 'routes', element: gated([P.ROUTE_VIEW], <RoutesPage />) },
               { path: 'students', element: gated([P.STUDENT_VIEW], <StudentsPage />) },
-              { path: 'people', element: gated([P.DRIVER_VIEW, P.PARENT_VIEW], pending('PeoplePage')) },
-              { path: 'platform', element: gated([P.CROSS_TENANT_ACCESS], pending('PlatformPage')) },
+              { path: 'people', element: gated([P.DRIVER_VIEW, P.PARENT_VIEW], <PeoplePage />) },
+              { path: 'platform', element: gated([P.CROSS_TENANT_ACCESS], <PlatformPage />) },
               { path: 'profile', element: screen(<ProfilePage />) },
             ],
           },

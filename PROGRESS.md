@@ -7,8 +7,9 @@ boundary. See `CLAUDE.md` for the coding contract and `docs/` for domain detail.
 tracking (context-pack Phases 1–4), complete and verified in a browser.
 Deferred work is listed at the bottom.
 
-**199 tests** — 184 backend, 15 frontend — plus three Playwright drivers that
-run against the live application. `npm run verify`.
+**281 tests** — 259 backend, 22 frontend — plus five Playwright drivers that
+walk the live application in a real browser. `npm run verify` for the suites;
+`npm run drive*` for the drivers, which need the stack up and seeded.
 
 | Milestone | Status |
 |---|---|
@@ -19,6 +20,7 @@ run against the live application. `npm run verify`.
 | M4 — Trips, boarding & reconciliation | ✅ Done |
 | M5 — Realtime GPS & live tracking | ✅ Done |
 | M6 — Seed, verify & document | ✅ Done |
+| M7 — Trips, people & platform screens | ✅ Done |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done
 
@@ -224,7 +226,7 @@ unit tests pin the per-role answer.
 - [x] The family from the brief: one parent, three children, three buses
 - [x] `npm run seed:trip -- --start` — a trip per bus, balanced manifests
 - [x] `npm run simulate` — drives the fleet through the real HTTP API
-- [x] Three browser drivers wired into `npm run verify`
+- [x] Three browser drivers (`npm run drive`, `drive:crew`, `drive:tracking`)
 - [x] Docs: `README.md`, `TESTING.md`, `DECISIONS.md`
 
 ### The demo, end to end
@@ -263,6 +265,58 @@ Against a live stack, all passing:
 | Admin override | Completed, reason recorded permanently |
 | Restarting a completed trip | `INVALID_TRIP_TRANSITION` |
 | Route deviation at 0.6× | 508 m off route, raised after 185s |
+
+---
+
+## M7 — Trips, people & the platform plane
+
+The last three placeholder routes, replaced with real screens. The admin portal
+no longer has a "arriving in M‑something" page anywhere in it, and
+`modules/dashboard/Placeholders.jsx` is gone.
+
+- [x] **Trips** — a filterable list by service date and status, and a detail view
+      that is really an audit trail: expected vs boarded vs dropped off vs absent,
+      the vehicle checklist with any failed items, the student manifest, the stop
+      timeline, and the reconciliation banner naming the override and its reason
+- [x] **People** — drivers, caretakers, teachers, classes and parents behind one
+      tab strip, each tab gated by its own permission. Compliance expiry dates are
+      the point of the staff tabs: an expired licence is flagged red on the list
+      and a month's warning is amber
+- [x] **Platform** — the system-admin plane: tenants and usage, the school list
+      with suspension, the error log, the security log and the cross-tenant audit
+      trail
+- [x] `GET /parents` — the directory the navigation had been promising. Read-only,
+      with each parent's linked children, so an unlinked account is visible
+- [x] `/platform/*` — nine endpoints behind `requirePlatformScope`
+- [x] A school switcher for platform operators, with the tenant-scoped navigation
+      hidden until one is chosen
+- [x] `components/ui/Tabs.jsx` — the WAI-ARIA tab pattern, keyboard contract tested
+- [x] 35 new backend tests, 7 new frontend tests, a fifth browser driver (`npm run drive:admin`)
+- [x] Docs: `API.md`
+
+### Bugs caught
+| Issue | Why it mattered |
+|---|---|
+| `/platform/*` returned `TENANT_REQUIRED` for everything | `fleet`, `transport`, `people` and `trips` are mounted at `/` and apply `requireTenant` at their own router level — which in Express runs for **every** path under the mount, not just the ones they define. So the platform router, mounted after them, never saw a request without a tenant already demanded of it. The whole plane was unreachable in production and the integration test is what found it. Now mounted before them, with a comment saying why. |
+| The operator's navigation offered eight screens that could not load | A `SYSTEM_ADMIN` belongs to no school, so `/buses`, `/students` and the rest answered "this endpoint requires a school". The switcher fixes the cause; the nav now hides `tenantScoped` groups until a school is chosen. |
+| The security log buried real attempts under the reader's own footprints | Browsing a tenant as an operator writes one authorized `CROSS_TENANT_ATTEMPT` per request. Sixteen screens of self-generated rows, and the one genuine attempt on page four. The tab now defaults to "attempts only" (`excludeAuthorized`). |
+| Duplicate `tripId` index on `EmergencyEvent` | Declared both as `index: true` and again with `schema.index()`, so Mongoose warned on every boot — the same class of mistake as the `Notification.occurredAt` TTL collision in M5. |
+| `DescriptionItem` took `value`, not `children` | Nine call sites rendered an em dash instead of the field. A build and a lint both pass on that. |
+
+### Verified in a browser
+`node scripts/drive-admin-screens.mjs` — 16 screenshots, no console errors, no
+5xx, no 403 on a screen the role is meant to see.
+
+| Check | Result |
+|---|---|
+| Trip detail renders the manifest | ✅ |
+| Every People tab loads its panel | ✅ |
+| Contractor field appears only for a contractor-employed driver | ✅ |
+| Empty driver form surfaces validation | 2 messages |
+| School admin reaching `/platform` | redirected to `/forbidden` |
+| Tenant screens hidden before a school is chosen | ✅ |
+| Operator loads `/buses` after choosing one | 8 buses |
+| Horizontal scroll at 390px | none |
 
 ---
 

@@ -1,12 +1,16 @@
 # Testing Strategy
 
-199 tests as of M6: 184 backend, 15 frontend, plus three browser drivers.
+281 tests as of M7: 259 backend, 22 frontend, plus five browser drivers.
 
 ```bash
-npm run verify          # constants, lint, both suites
-npm run drive           # admin screens in a browser
-npm run drive:crew      # crew flow with a real offline leg
-npm run drive:tracking  # live tracking and parent isolation
+npm run verify              # constants, lint, both suites
+
+# The drivers need the stack up, seeded, and both dev servers running.
+npm run drive               # the core admin screens
+npm run drive:admin         # trips, people and the platform plane
+npm run drive:crew          # crew flow with a real offline leg
+npm run drive:tracking      # live tracking and parent isolation
+npm run drive:notifications # fan-out and per-recipient isolation
 ```
 
 Tests run against the Docker MongoDB using a `school_bus_test` database
@@ -22,8 +26,13 @@ must be up: `docker compose up -d`.
 | Transport assignments, capacity, history | `tests/integration/assignments.test.js` | 24 |
 | Trips, boarding, reconciliation, offline sync | `tests/integration/trips.test.js` | 43 |
 | GPS ingest, geofencing, deviation, rooms | `tests/integration/tracking.test.js` | 39 |
+| Notifications, fan-out, recipients | `tests/integration/notifications.test.js` | 19 |
+| Emergencies, acknowledgement, retention | `tests/integration/emergencies.test.js` | 21 |
+| Parent directory, child links | `tests/integration/people.test.js` | 7 |
+| Platform plane, logs, suspension | `tests/integration/platform.test.js` | 28 |
 | Redaction | `tests/unit/redaction.test.js` | 12 |
 | API client, refresh, error shape | `frontend/tests/apiClient.test.js` | 15 |
+| Tab strip keyboard contract | `frontend/tests/tabs.test.jsx` | 7 |
 
 ## The tests that matter most
 
@@ -43,16 +52,22 @@ coverage demanded them.
   raises nothing; only a sustained, accurate deviation does.
 - A parent's socket cannot join another bus's room, and `/tracking/fleet`
   returns only their own children's buses.
+- A school administrator is refused every `/platform` endpoint, even though they
+  hold `school.view` inside their own school.
+- A stack trace appears only on `/platform/error-logs/:errorId`, never in the list.
+- The parent directory never carries another school's children, and never a
+  password hash.
 
 ## Why there is a browser layer
 
-Three of the worst bugs in this repo passed every unit test and every build:
+Four of the worst bugs in this repo passed every unit test and every build:
 
 | Bug | What the tests saw |
 |---|---|
 | Tailwind's preflight reset `margin` on `<dialog>`, so every modal rendered in the top-left corner | Green. The component mounted and the API was fine. |
 | `normalizeError` ran twice, so every server error in the UI read "cannot reach the server" | Green. Both layers worked in isolation. |
 | `/tracking/fleet` returned the whole fleet to parents | Green. No test asked what a *parent* received, and the UI filtered client-side. |
+| A platform operator's sidebar offered eight screens that could only answer `TENANT_REQUIRED` | Green. Every endpoint behaved exactly as specified; nothing had asked what the navigation then *did* with a user who has no school. |
 
 A unit test asserts what you thought to ask. The browser drivers assert what a
 person would actually meet, and they check payloads rather than pixels for

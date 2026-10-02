@@ -14,6 +14,7 @@ import trackingRoutes from './tracking.routes.js';
 import notificationRoutes from './notifications.routes.js';
 import emergencyRoutes from './emergencies.routes.js';
 import dashboardRoutes from './dashboard.routes.js';
+import platformRoutes from './platform.routes.js';
 import { env } from '../../config/env.js';
 
 const router = Router();
@@ -33,6 +34,17 @@ router.get('/', (_req, res) =>
 
 router.use('/auth', authRoutes);
 
+/*
+ * Before the root-mounted routers below, deliberately.
+ *
+ * Those are mounted at '/' and each applies `requireTenant` at its own router
+ * level, which in Express runs for *every* path under the mount — including
+ * ones they do not define. The platform plane is the one part of the API that
+ * is meaningful without a school, so it has to be matched before a tenant is
+ * demanded of it.
+ */
+router.use('/platform', platformRoutes);
+
 /**
  * These three routers are mounted at the root rather than under a prefix,
  * because their resources sit at top level in the documented API surface
@@ -50,6 +62,6 @@ router.use(dashboardRoutes); //   /dashboard
 
 // Mounted in later milestones:
 //   /incidents /announcements /complaints
-//   /schools /users /audit-logs /error-logs
+//   /users /subscriptions
 
 export default router;

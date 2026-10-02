@@ -134,6 +134,18 @@ export class TenantRepository {
     return { $or: this.searchable.map((field) => ({ [field]: regex })) };
   }
 
+  /**
+   * An unpaginated read for a filter the caller already bounded — resolving a
+   * known set of ids, typically. Takes a hard `limit` anyway, because
+   * "bounded by the caller" is an assumption and this returns documents.
+   */
+  findMany(ctx, filter, { select, sort, limit = 500, lean = true } = {}) {
+    let query = this.model.find(this.scope(ctx, filter)).limit(limit);
+    if (select) query = query.select(select);
+    if (sort) query = query.sort(sort);
+    return lean ? query.lean() : query;
+  }
+
   count(ctx, filter = {}) {
     return this.model.countDocuments(this.scope(ctx, filter));
   }

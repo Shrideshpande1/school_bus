@@ -101,7 +101,6 @@ const emergencyEventSchema = new Schema(
 /** The safety dashboard: open emergencies first, newest first. */
 emergencyEventSchema.index({ schoolId: 1, status: 1, raisedAt: -1 });
 emergencyEventSchema.index({ schoolId: 1, raisedAt: -1 });
-emergencyEventSchema.index({ tripId: 1 });
 emergencyEventSchema.index({ location: '2dsphere' });
 
 /* Retention ---------------------------------------------------------------- */

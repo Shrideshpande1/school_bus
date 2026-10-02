@@ -19,3 +19,4 @@ export {
 export { Card, CardHeader, CardBody, CardFooter, StatCard, DescriptionItem, PageHeader } from './Card.jsx';
 export { Modal, ConfirmDialog } from './Modal.jsx';
 export { DataTable, Pagination, NameCell, IdCell, RowActions } from './DataTable.jsx';
+export { Tabs } from './Tabs.jsx';

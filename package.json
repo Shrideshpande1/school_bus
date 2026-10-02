@@ -25,6 +25,7 @@
     "drive:tracking": "npm --prefix frontend run drive:tracking",
     "verify:logins": "npm --prefix backend run verify:logins",
     "drive:notifications": "npm --prefix frontend run drive:notifications",
+    "drive:admin": "npm --prefix frontend run drive:admin",
     "worker": "npm --prefix backend run worker"
   }
 }

@@ -22,10 +22,18 @@ import { asyncHandler } from '../../utils/asyncHandler.js';
 import { ok, created, page } from '../../utils/response.js';
 import { recordAudit } from '../../services/auditService.js';
 import { AUDIT_ACTION } from '../../constants/domain.js';
+import { ROLES } from '../../constants/roles.js';
 
 import * as studentService from '../../services/studentService.js';
 import { createCrudService } from '../../services/crudService.js';
-import { driverRepo, caretakerRepo, teacherRepo, classRepo } from '../../repositories/index.js';
+import {
+  driverRepo,
+  caretakerRepo,
+  teacherRepo,
+  classRepo,
+  studentRepo,
+  userRepo,
+} from '../../repositories/index.js';
 import { idParam } from '../../validators/fleetValidators.js';
 
 const router = Router();
@@ -181,6 +189,56 @@ router.delete(
       ),
     ),
   ),
+);
+
+/* -------------------------------------------------------------------------- */
+/* Parents                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The parent directory.
+ *
+ * Read-only, and deliberately narrow. Parent accounts are created through the
+ * auth surface like any other user; what a transport office needs here is the
+ * other thing — who is linked to which child, so an unlinked parent (who would
+ * silently receive no boarding notification at all) is visible rather than
+ * discovered by a complaint.
+ *
+ * The select list is an allowlist. `passwordHash` and `googleSub` are already
+ * `select: false` on the model, but naming the fields means a future column
+ * added to the schema does not appear here by accident.
+ */
+router.get(
+  '/parents',
+  authorize(P.PARENT_VIEW),
+  validate({ query: paginationQuery }),
+  asyncHandler(async (req, res) => {
+    const { items, total, page: pageNo, limit } = await userRepo.list(contextFrom(req), {
+      filter: { role: ROLES.PARENT },
+      query: req.query,
+      select: 'publicId firstName lastName email phone status childStudentIds lastLoginAt createdAt',
+      defaultSort: { lastName: 1, firstName: 1 },
+    });
+
+    // Names only — the child list here is for recognition, not a student record.
+    const childIds = items.flatMap((parent) => parent.childStudentIds ?? []);
+    const children = childIds.length
+      ? await studentRepo.findMany(
+          contextFrom(req),
+          { _id: { $in: childIds } },
+          { select: 'publicId firstName lastName', limit: childIds.length },
+        )
+      : [];
+
+    const byId = new Map(children.map((child) => [String(child._id), child]));
+
+    const withChildren = items.map(({ childStudentIds, ...parent }) => ({
+      ...parent,
+      children: (childStudentIds ?? []).map((id) => byId.get(String(id))).filter(Boolean),
+    }));
+
+    return page(res, withChildren, { total, page: pageNo, limit });
+  }),
 );
 
 /* -------------------------------------------------------------------------- */

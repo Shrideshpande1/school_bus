@@ -108,13 +108,15 @@ itself and maps render on OpenStreetMap tiles.
 ## Verifying it
 
 ```bash
-npm run verify          # constants, lint and both test suites
-npm run drive           # admin screens in a real browser
-npm run drive:crew      # the crew flow, including a real offline leg
-npm run drive:tracking  # live tracking, and parent data isolation
+npm run verify              # constants, lint and both test suites
+npm run drive               # the core admin screens in a real browser
+npm run drive:admin         # trips, people and the platform plane
+npm run drive:crew          # the crew flow, including a real offline leg
+npm run drive:tracking      # live tracking, and parent data isolation
+npm run drive:notifications # fan-out, and per-recipient isolation
 ```
 
-The three `drive:*` scripts launch Chromium against the running app. They exist
+The `drive:*` scripts launch Chromium against the running app. They exist
 because several of the worst bugs in this repo's history passed every unit test
 and every build: a modal rendering off-screen, every server error reading
 "cannot reach the server", and `/tracking/fleet` handing parents the whole

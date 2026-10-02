@@ -95,6 +95,48 @@ Never expose stack traces to normal clients.
 | GET/POST/PATCH | `/caretakers`, `/caretakers/:id` | `caretaker.*` |
 | GET/POST/PATCH | `/teachers`, `/teachers/:id` | `teacher.*` |
 | GET/POST/PATCH | `/classes`, `/classes/:id` | `class.*` |
+| GET | `/parents` | `parent.view` |
+
+`/parents` is read-only. Parent accounts are created through the auth surface and
+the link to a child is made on the student record, so there is one path to a
+relationship that decides who may watch a child's bus. Each row carries the
+children's names so an unlinked parent — who receives no boarding notification
+at all — is visible rather than discovered by a complaint.
+
+### Platform — M6
+
+Mounted at `/platform`. Every route reads **across tenants**, so each carries
+`requirePlatformScope` (the caller must hold `platform.cross_tenant`) on top of
+its own permission, and `requireTenant` is deliberately absent. These are mounted
+*before* the root-mounted routers in `routes/v1/index.js`: those apply
+`requireTenant` at their own router level, which in Express runs for every path
+under the mount, including paths they do not define.
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/platform/summary` | `platform.analytics.view` |
+| GET | `/platform/schools` | `school.view` |
+| GET | `/platform/schools/:schoolId` | `school.view` |
+| PATCH | `/platform/schools/:schoolId/status` | `school.suspend` |
+| GET | `/platform/error-logs` | `error_logs.view` |
+| GET | `/platform/error-logs/:errorId` | `error_logs.view` |
+| POST | `/platform/error-logs/:errorId/resolve` | `error_logs.view` |
+| GET | `/platform/security-logs` | `security_logs.view` |
+| GET | `/platform/audit-logs` | `audit.view` |
+
+Two rules worth stating because they are easy to lose:
+
+- **Stack traces are served from `/platform/error-logs/:errorId` only.** The list
+  endpoint excludes them. A list carrying thousands of traces would be enormous
+  and a far larger thing to have leaked by a client bug.
+- **Suspending a school requires a reason** (`422` without one). It is recorded on
+  the school and in the audit trail, and cleared on reinstatement. Suspension
+  stops a tenant — including its parents' live tracking — so the record of why
+  has to be made at the moment it is done.
+
+`GET /platform/security-logs?excludeAuthorized=true` drops the records written by
+authorized platform access. An operator browsing a tenant writes one per request,
+and leaving them in buries the attempts that mean something.
 
 ## Route groups (planned)
 /auth
@@ -123,8 +165,6 @@ Never expose stack traces to normal clients.
 /reports
 /subscriptions
 /payments
-/audit-logs
-/error-logs
 
 ## Middleware order
 As implemented in `backend/src/app.js`:
@@ -185,6 +225,15 @@ revoked and a CRITICAL security event is written. See `docs/SECURITY.md`.
 `SYSTEM_ADMIN` names a school with `x-school-id`. Every other role has its school
 derived from the authenticated principal; supplying the header is only permitted
 when it matches, and a mismatch is a `TENANT_MISMATCH` plus a security event.
+
+Authorized use is not silent either: every request carrying the header writes a
+`CROSS_TENANT_ATTEMPT` record with `detail.authorized: true` and `LOW` severity,
+which is what `excludeAuthorized` on the security log filters out.
+
+The frontend sets the header from the school switcher in the portal header
+(`modules/platform/SchoolSwitcher.jsx`), shown only to operators. Until one is
+chosen, the tenant-scoped navigation groups are hidden — every one of their
+screens would otherwise answer `TENANT_REQUIRED`.
 
 ## Rate limits
 

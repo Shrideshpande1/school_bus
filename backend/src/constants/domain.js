@@ -338,6 +338,8 @@ export const AUDIT_ACTION = Object.freeze({
   DEVIATION_RESOLVED: 'DEVIATION_RESOLVED',
   PERMISSION_CHANGED: 'PERMISSION_CHANGED',
   SESSIONS_REVOKED: 'SESSIONS_REVOKED',
+  /** A platform operator triaged a platform error record. */
+  ERROR_RESOLVED: 'ERROR_RESOLVED',
 });
 
 /** Security events. Distinct from audit: these describe attempts, not actions. */

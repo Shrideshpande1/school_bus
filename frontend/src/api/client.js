@@ -39,6 +39,48 @@ export const setAuthFailureHandler = (fn) => {
   onAuthFailure = fn;
 };
 
+/* -------------------------------------------------------------------------- */
+/* Active school (platform operators only)                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A system administrator belongs to no school, so every tenant-scoped endpoint
+ * needs to be told which one they are acting in. The server accepts that as
+ * `x-school-id`, checks the caller holds `platform.cross_tenant`, and writes a
+ * security log for every request that uses it.
+ *
+ * Sending it for anyone else would be pointless and noisy: `resolveTenant`
+ * treats a mismatching header as a cross-tenant attempt. So this is set only
+ * when a platform operator picks a school.
+ *
+ * Kept in `sessionStorage` rather than memory so a page reload does not drop
+ * the operator back out of the tenant they were working in. It is an id they
+ * are authorized for and the server audits each use, so it is not a secret in
+ * the way the access token is.
+ */
+const ACTIVE_SCHOOL_KEY = 'schoolbus.activeSchoolId';
+
+let activeSchoolId = (() => {
+  try {
+    return sessionStorage.getItem(ACTIVE_SCHOOL_KEY);
+  } catch {
+    // Private browsing and some embedded webviews throw on access.
+    return null;
+  }
+})();
+
+export const getActiveSchoolId = () => activeSchoolId;
+
+export const setActiveSchoolId = (id) => {
+  activeSchoolId = id || null;
+  try {
+    if (activeSchoolId) sessionStorage.setItem(ACTIVE_SCHOOL_KEY, activeSchoolId);
+    else sessionStorage.removeItem(ACTIVE_SCHOOL_KEY);
+  } catch {
+    // Not fatal: the header still works for this page's lifetime.
+  }
+};
+
 export const api = axios.create({
   baseURL: `${BASE_URL}${API_PREFIX}`,
   // Required for the refresh cookie to be sent.
@@ -62,6 +104,7 @@ export const refreshClient = axios.create({
 
 api.interceptors.request.use((config) => {
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
+  if (activeSchoolId) config.headers['x-school-id'] = activeSchoolId;
   return config;
 });
 

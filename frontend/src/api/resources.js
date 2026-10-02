@@ -75,6 +75,32 @@ export const caretakers = collection('/caretakers');
 export const teachers = collection('/teachers');
 export const classes = collection('/classes');
 
+/**
+ * The parent directory. Read-only: parent accounts are created through the auth
+ * surface, and the link to a child is made from the student record.
+ */
+export const parents = {
+  list: (query) => api.get('/parents', { params: params(query) }).then(unwrapWithMeta),
+};
+
+/**
+ * The system-admin plane. Every one of these reads across tenants and is
+ * refused to anyone without `platform.cross_tenant` — see platform.routes.js.
+ */
+export const platform = {
+  summary: () => api.get('/platform/summary').then(unwrap),
+  schools: (query) => api.get('/platform/schools', { params: params(query) }).then(unwrapWithMeta),
+  school: (id) => api.get(`/platform/schools/${id}`).then(unwrap),
+  setSchoolStatus: (id, body) => api.patch(`/platform/schools/${id}/status`, body).then(unwrap),
+  errors: (query) => api.get('/platform/error-logs', { params: params(query) }).then(unwrapWithMeta),
+  error: (errorId) => api.get(`/platform/error-logs/${errorId}`).then(unwrap),
+  resolveError: (errorId, note) =>
+    api.post(`/platform/error-logs/${errorId}/resolve`, { note }).then(unwrap),
+  securityLogs: (query) =>
+    api.get('/platform/security-logs', { params: params(query) }).then(unwrapWithMeta),
+  auditLogs: (query) => api.get('/platform/audit-logs', { params: params(query) }).then(unwrapWithMeta),
+};
+
 /** A parent's own children. Takes no identifier by design. */
 export const family = {
   children: () => api.get('/me/children').then(unwrap),
@@ -91,5 +117,7 @@ export default {
   caretakers,
   teachers,
   classes,
+  parents,
+  platform,
   family,
 };
