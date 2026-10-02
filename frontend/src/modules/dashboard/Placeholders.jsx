@@ -77,33 +77,6 @@ export const SafetyPage = () => (
 
 /* Crew --------------------------------------------------------------------- */
 
-export const CrewTripPage = () => (
-  <Pending
-    title="Today's trip"
-    description="Your assigned run"
-    milestone="M4"
-    delivers="Start and end trip, route and next stop, and live location reporting."
-  />
-);
-
-export const CrewManifestPage = () => (
-  <Pending
-    title="Students"
-    description="Board and drop off"
-    milestone="M4"
-    delivers="The student manifest with large on-board, dropped-off and absent actions, and an offline queue that drains on reconnect."
-  />
-);
-
-export const CrewChecklistPage = () => (
-  <Pending
-    title="Vehicle checks"
-    description="Before you set off"
-    milestone="M4"
-    delivers="The pre-trip inspection that must be completed before a trip can start."
-  />
-);
-
 export const CrewEmergencyPage = () => (
   <Pending
     title="Emergency"

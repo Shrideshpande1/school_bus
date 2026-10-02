@@ -104,8 +104,19 @@ export function useMutation(mutator) {
   const [state, setState] = useState({ loading: false, error: null });
   const mounted = useRef(true);
 
-  useEffect(() => () => {
-    mounted.current = false;
+  /**
+   * The flag is set on *every* mount, not just initialised once.
+   *
+   * StrictMode mounts, cleans up, and mounts again in development. With only a
+   * cleanup, that second mount leaves `mounted.current` false forever, every
+   * `setState` below is skipped, and a button that starts a mutation spins
+   * permanently — including after the server has already answered.
+   */
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
   }, []);
 
   const run = useCallback(

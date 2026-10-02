@@ -141,35 +141,50 @@ api.interceptors.response.use(
 /* Errors                                                                     */
 /* -------------------------------------------------------------------------- */
 
+/** Marks an error this function has already produced. See the note below. */
+const NORMALIZED = Symbol.for('schoolbus.normalizedError');
+
 /**
  * Give the UI one error shape to render, whatever went wrong. Without this every
  * component ends up reaching into `err.response.data.error.message` and
  * crashing on the network-failure case, where none of that exists.
+ *
+ * Idempotent, deliberately. The response interceptor below rejects with a
+ * normalized error, and the data hooks call this again on whatever they catch —
+ * so without the guard the second pass would see an object with no `.response`
+ * and report every server error, including a 409 the UI needs to act on, as
+ * "cannot reach the server".
  */
 export function normalizeError(error) {
+  if (error?.[NORMALIZED]) return error;
+
   const payload = error?.response?.data?.error;
 
   if (payload) {
-    return {
+    return mark({
       code: payload.code ?? 'UNKNOWN',
       message: payload.message ?? 'Something went wrong.',
       details: payload.details,
       correlationId: payload.correlationId,
       status: error.response.status,
       fieldErrors: toFieldErrors(payload.details),
-    };
+    });
   }
 
   if (error?.code === 'ECONNABORTED') {
-    return { code: 'TIMEOUT', message: 'The request took too long. Please try again.', status: 0 };
+    return mark({ code: 'TIMEOUT', message: 'The request took too long. Please try again.', status: 0 });
   }
 
-  return {
+  return mark({
     code: 'NETWORK_ERROR',
     message: 'Cannot reach the server. Check your connection and try again.',
     status: 0,
-  };
+  });
 }
+
+/** Non-enumerable so the flag never shows up in a log line or a snapshot. */
+const mark = (normalized) =>
+  Object.defineProperty(normalized, NORMALIZED, { value: true, enumerable: false });
 
 /** Turn the API's validation details into a map React Hook Form can apply. */
 function toFieldErrors(details) {

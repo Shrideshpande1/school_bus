@@ -2,7 +2,7 @@
   "name": "school-bus-backend",
   "version": "0.1.0",
   "private": true,
-  "description": "Multi-tenant school transport management SaaS — API, realtime and workers",
+  "description": "Multi-tenant school transport management SaaS \u2014 API, realtime and workers",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -16,7 +16,8 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "seed:trip": "node --env-file=.env src/seed/resetTrips.js"
   },
   "dependencies": {
     "bullmq": "^5.34.2",

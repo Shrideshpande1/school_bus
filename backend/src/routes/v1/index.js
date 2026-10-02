@@ -9,6 +9,7 @@ import authRoutes from './auth.routes.js';
 import fleetRoutes from './fleet.routes.js';
 import transportRoutes from './transport.routes.js';
 import peopleRoutes from './people.routes.js';
+import tripRoutes from './trips.routes.js';
 import { env } from '../../config/env.js';
 
 const router = Router();
@@ -37,9 +38,10 @@ router.use('/auth', authRoutes);
 router.use(fleetRoutes); //     /contractors /buses /devices
 router.use(transportRoutes); // /routes /stops /transport-assignments
 router.use(peopleRoutes); //    /students /drivers /caretakers /teachers /classes
+router.use(tripRoutes); //      /trips + attendance
 
 // Mounted in later milestones:
-//   /trips /tracking /incidents /emergencies /notifications
+//   /tracking /incidents /emergencies /notifications
 //   /schools /users /audit-logs /error-logs
 
 export default router;

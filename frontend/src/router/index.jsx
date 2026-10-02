@@ -35,6 +35,9 @@ import { BusesPage } from '../modules/buses/BusesPage.jsx';
 import { ContractorsPage } from '../modules/contractors/ContractorsPage.jsx';
 import { RoutesPage } from '../modules/routes/RoutesPage.jsx';
 import { StudentsPage } from '../modules/students/StudentsPage.jsx';
+import { CrewTripPage } from '../modules/crew/CrewTripPage.jsx';
+import { CrewManifestPage } from '../modules/crew/CrewManifestPage.jsx';
+import { CrewChecklistPage } from '../modules/crew/CrewChecklistPage.jsx';
 
 /** Sidebar definition for the desk portals. Filtered by permission at render. */
 const adminNavigation = [
@@ -111,9 +114,9 @@ export const router = createBrowserRouter([
             path: 'crew',
             element: <CrewLayout />,
             children: [
-              { index: true, element: gated([P.TRIP_VIEW], <Pages.CrewTripPage />) },
-              { path: 'manifest', element: gated([P.MANIFEST_VIEW], <Pages.CrewManifestPage />) },
-              { path: 'checklist', element: gated([P.CHECKLIST_SUBMIT], <Pages.CrewChecklistPage />) },
+              { index: true, element: gated([P.TRIP_VIEW], <CrewTripPage />) },
+              { path: 'manifest', element: gated([P.MANIFEST_VIEW], <CrewManifestPage />) },
+              { path: 'checklist', element: gated([P.CHECKLIST_SUBMIT], <CrewChecklistPage />) },
               { path: 'emergency', element: gated([P.EMERGENCY_CREATE], <Pages.CrewEmergencyPage />) },
             ],
           },

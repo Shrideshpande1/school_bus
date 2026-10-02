@@ -12,7 +12,11 @@
  * simultaneously must not both succeed.
  */
 import mongoose from 'mongoose';
-import { TransportAssignment, assignmentInForceAt } from '../models/TransportAssignment.js';
+import {
+  TransportAssignment,
+  assignmentInForceAt,
+  assignmentInForceOnDay,
+} from '../models/TransportAssignment.js';
 import { Bus } from '../models/Bus.js';
 import { Student } from '../models/Student.js';
 import { RouteStop } from '../models/RouteStop.js';
@@ -96,14 +100,20 @@ export function assignmentHistoryFor(ctx, studentId) {
 }
 
 /**
- * Students currently assigned to a bus — the basis of a trip manifest.
- * @param {'MORNING'|'AFTERNOON'} [tripType] narrows to children travelling that leg
+ * Students assigned to a bus — the basis of a trip manifest.
+ *
+ * @param {object} [options]
+ * @param {Date}   [options.at]        a moment in time
+ * @param {Date}   [options.onDay]     a whole calendar day; use this when
+ *   building a manifest, because a service date is stored at UTC midnight and
+ *   an instant query would exclude any assignment made later that morning
+ * @param {'MORNING'|'AFTERNOON'} [options.tripType] narrows to that leg
  */
-export function studentsOnBus(ctx, busId, { at = new Date(), tripType } = {}) {
+export function studentsOnBus(ctx, busId, { at = new Date(), onDay, tripType } = {}) {
   const filter = {
     schoolId: ctx.schoolId,
     busId,
-    ...assignmentInForceAt(at),
+    ...(onDay ? assignmentInForceOnDay(onDay) : assignmentInForceAt(at)),
   };
 
   if (tripType === 'MORNING') filter.morningTrip = true;

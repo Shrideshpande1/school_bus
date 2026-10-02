@@ -12,8 +12,8 @@ boundary. See `CLAUDE.md` for the coding contract and `docs/` for domain detail.
 | M1 — Backend foundation | ✅ Done |
 | M2 — Frontend shell & auth | ✅ Done |
 | M3 — Core domain & admin CRUD | ✅ Done |
-| M4 — Trips, boarding & reconciliation | 🟡 Next |
-| M5 — Realtime GPS & live tracking | ⬜ Not started |
+| M4 — Trips, boarding & reconciliation | ✅ Done |
+| M5 — Realtime GPS & live tracking | 🟡 Next |
 | M6 — Seed, verify & document | ⬜ Not started |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done
@@ -135,14 +135,38 @@ partial reorder is refused.
 
 ## M4 — Trips, boarding & reconciliation
 
-- [ ] Trip model and guarded state machine
-- [ ] Trip student manifest from active assignments
-- [ ] Pre-trip vehicle checklist gate
-- [ ] Boarding / offboarding events with `clientEventId` idempotency
-- [ ] End-trip reconciliation with blocking safety check
-- [ ] Offline batch sync endpoint
-- [ ] Crew PWA screens with offline outbox
-- [ ] Docs: `WORKFLOWS.md`
+- [x] `Trip` with a guarded state machine and an embedded timeline
+- [x] `TripStudent` manifest, frozen from the assignments in force on the day
+- [x] `AttendanceEvent` — one immutable collection for board/offboard/absent
+- [x] Pre-trip vehicle checklist gate (driver only), notes required on failures
+- [x] Idempotent attendance writes keyed on a device-generated `clientEventId`
+- [x] End-of-trip reconciliation that **blocks** completion, with an audited override
+- [x] Offline batch sync with a per-event result
+- [x] Crew PWA: trip, checklist, manifest, IndexedDB outbox
+- [x] `npm run seed:trip` — dev reset so the crew flow is repeatable
+- [x] `npm run drive:crew` — Playwright driver including a real offline leg
+- [x] 43 trip tests, 145 backend in total
+
+### Verified in a real browser, on a phone viewport
+`npm run drive:crew` signs in as the **driver**, completes the nine-item vehicle
+check, hands over to the **caretaker**, starts the trip, boards a child online,
+then **goes offline**, boards another, and comes back online:
+
+- the row updates instantly while offline — the child is already on the bus
+- the event is durably written to IndexedDB (verified by reading the store)
+- the queue drains to zero on reconnect, with no duplicate event
+- ending the trip with children aboard is refused, naming them, and telling the
+  caretaker only an administrator can override
+
+### Bugs caught
+| Issue | Why it mattered |
+|---|---|
+| `normalizeError` ran twice | The interceptor rejects with a normalized error and the hooks normalized again — so **every** server error in the UI read "cannot reach the server", including the reconciliation block a caretaker must act on. |
+| `useMutation` and StrictMode | The cleanup set `mounted = false` and the remount never reset it, so any button starting a mutation spun forever after the server answered. |
+| Manifest built at UTC midnight | An assignment made that morning fell outside the window, so the child was enrolled for transport and missing from the manifest — exactly the error that leaves someone at a stop. |
+| Idempotency check ran after the manifest check | Three concurrent retries of one tap reported `STUDENT_ALREADY_ONBOARD` instead of collapsing into one event. |
+| Caretaker offered the vehicle check | It is a driver permission; the button led straight to a 403. |
+| Filter chip and row action shared a name | A screen reader announced two identical "On board" buttons doing different things. |
 
 ## M5 — Realtime GPS & live tracking
 

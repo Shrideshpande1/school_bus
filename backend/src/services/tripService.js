@@ -1,0 +1,554 @@
+/**
+ * Trips (ADR-004, docs/WORKFLOWS.md).
+ *
+ * Three rules this file exists to enforce, in order of how much they matter:
+ *
+ *   1. A trip cannot complete while a child is still marked ONBOARD. It blocks,
+ *      and clearing it needs an authorized override with a reason. A silent
+ *      completion is how a child gets left on a bus.
+ *
+ *   2. Status changes go through the transition table. A completed trip cannot
+ *      become active again, so a replayed mobile request cannot resurrect
+ *      yesterday's run.
+ *
+ *   3. A trip cannot start until the vehicle checklist is complete, when the
+ *      school requires one.
+ */
+import mongoose from 'mongoose';
+import { Trip } from '../models/Trip.js';
+import { TripStudent } from '../models/TripStudent.js';
+import { Bus } from '../models/Bus.js';
+import { Route } from '../models/Route.js';
+import { School } from '../models/School.js';
+import { RouteStop } from '../models/RouteStop.js';
+import { studentsOnBus } from './transportAssignmentService.js';
+import { recordAudit } from './auditService.js';
+import { AppError, notFound, conflict, invalidTripTransition, reconciliationIncomplete } from '../errors/AppError.js';
+import { ERROR_CODES } from '../constants/errorCodes.js';
+import {
+  TRIP_STATUS,
+  TRIP_TYPE,
+  MANIFEST_STATUS,
+  BUS_STATUS,
+  CHECKLIST_ITEMS,
+  AUDIT_ACTION,
+  canTransition,
+} from '../constants/domain.js';
+import { supportsTransactions } from '../config/db.js';
+import { toPoint } from '../utils/geo.js';
+
+/** Calendar day at UTC midnight, so a day's trips group regardless of timezone. */
+export const toServiceDate = (value = new Date()) => {
+  const d = new Date(value);
+  d.setUTCHours(0, 0, 0, 0);
+  return d;
+};
+
+async function inTransaction(fn) {
+  if (!(await supportsTransactions())) return fn(null);
+
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      result = await fn(session);
+    });
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reads                                                                      */
+/* -------------------------------------------------------------------------- */
+
+export function listTrips(ctx, { serviceDate, status, busId, tripType, limit = 50 } = {}) {
+  const filter = { schoolId: ctx.schoolId };
+
+  if (serviceDate) {
+    const day = toServiceDate(serviceDate);
+    filter.serviceDate = { $gte: day, $lt: new Date(day.getTime() + 86_400_000) };
+  }
+  if (status) filter.status = status;
+  if (busId) filter.busId = busId;
+  if (tripType) filter.tripType = tripType;
+
+  return Trip.find(filter)
+    .populate('busId', 'fleetNumber registrationNumber publicId capacity')
+    .populate('routeId', 'name code publicId')
+    .populate('driverId', 'firstName lastName publicId')
+    .populate('caretakerId', 'firstName lastName publicId')
+    .sort({ serviceDate: -1, tripType: 1 })
+    .limit(Math.min(limit, 200))
+    .lean();
+}
+
+export async function getTrip(ctx, tripId, { withManifest = true } = {}) {
+  const filter = mongoose.isValidObjectId(tripId)
+    ? { _id: tripId, schoolId: ctx.schoolId }
+    : { publicId: tripId, schoolId: ctx.schoolId };
+
+  const trip = await Trip.findOne(filter)
+    .populate('busId', 'fleetNumber registrationNumber publicId capacity')
+    .populate('routeId', 'name code publicId corridorMeters')
+    .populate('driverId', 'firstName lastName publicId phone')
+    .populate('caretakerId', 'firstName lastName publicId phone')
+    .lean();
+
+  if (!trip) throw notFound('Trip');
+
+  const [stops, manifest] = await Promise.all([
+    RouteStop.find({ schoolId: ctx.schoolId, routeId: trip.routeId?._id ?? trip.routeId })
+      .sort({ sequence: 1 })
+      .lean(),
+    withManifest ? TripStudent.find({ tripId: trip._id }).sort({ studentName: 1 }).lean() : [],
+  ]);
+
+  return { ...trip, stops, manifest, counts: countManifest(manifest) };
+}
+
+const countManifest = (manifest) => ({
+  expected: manifest.length,
+  boarded: manifest.filter((m) => m.status === MANIFEST_STATUS.ONBOARD).length,
+  offboarded: manifest.filter((m) => m.status === MANIFEST_STATUS.OFFBOARD).length,
+  absent: manifest.filter((m) => m.status === MANIFEST_STATUS.ABSENT).length,
+  awaiting: manifest.filter((m) => m.status === MANIFEST_STATUS.EXPECTED).length,
+});
+
+/**
+ * The trip a crew member should see right now.
+ *
+ * Today's trips for their assignment, active ones first. The crew app opens to
+ * this and nothing else — a driver should not have to find their own trip in a
+ * list while sitting in a bus.
+ */
+export async function crewTripsToday(ctx, { driverId, caretakerId } = {}) {
+  const day = toServiceDate();
+
+  const filter = {
+    schoolId: ctx.schoolId,
+    serviceDate: { $gte: day, $lt: new Date(day.getTime() + 86_400_000) },
+    status: { $nin: [TRIP_STATUS.CANCELLED] },
+  };
+
+  if (driverId || caretakerId) {
+    filter.$or = [
+      ...(driverId ? [{ driverId }] : []),
+      ...(caretakerId ? [{ caretakerId }] : []),
+    ];
+  }
+
+  const trips = await Trip.find(filter)
+    .populate('busId', 'fleetNumber registrationNumber publicId capacity')
+    .populate('routeId', 'name code publicId')
+    .sort({ tripType: 1 })
+    .lean();
+
+  // Running trips first, then not-yet-started, then finished.
+  const rank = (t) =>
+    t.status === TRIP_STATUS.COMPLETED ? 2 : t.status === TRIP_STATUS.SCHEDULED ? 1 : 0;
+
+  return trips.sort((a, b) => rank(a) - rank(b));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Creating a trip                                                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Create a trip and freeze its manifest.
+ *
+ * The manifest is built from the assignments in force on the service date and
+ * then stored. Reading it live would mean a reassignment made at lunchtime
+ * silently rewrote this morning's expected list.
+ */
+export function createTrip(ctx, params, { req } = {}) {
+  const { busId, routeId, tripType, serviceDate = new Date(), driverId, caretakerId } = params;
+
+  if (!Object.values(TRIP_TYPE).includes(tripType)) {
+    throw new AppError(ERROR_CODES.VALIDATION_ERROR, 'Unknown trip type.');
+  }
+
+  const day = toServiceDate(serviceDate);
+
+  return inTransaction(async (session) => {
+    const [bus, route] = await Promise.all([
+      Bus.findOne({ _id: busId, schoolId: ctx.schoolId }).select('fleetNumber status capacity').session(session).lean(),
+      Route.findOne({ _id: routeId, schoolId: ctx.schoolId }).select('name').session(session).lean(),
+    ]);
+
+    if (!bus) throw notFound('Bus');
+    if (!route) throw notFound('Route');
+
+    if (bus.status === BUS_STATUS.RETIRED || bus.status === BUS_STATUS.BREAKDOWN) {
+      throw conflict(`${bus.fleetNumber} is not available for service (${bus.status}).`);
+    }
+
+    const existing = await Trip.findOne({
+      schoolId: ctx.schoolId,
+      busId,
+      serviceDate: day,
+      tripType,
+    })
+      .session(session)
+      .lean();
+
+    if (existing) {
+      throw conflict(
+        `${bus.fleetNumber} already has a ${tripType.toLowerCase()} trip on this date.`,
+        ERROR_CODES.CONFLICT,
+        { tripId: existing.publicId },
+      );
+    }
+
+    const publicId = await Trip.nextPublicId(ctx.schoolId, day);
+
+    const [trip] = await Trip.create(
+      [
+        {
+          schoolId: ctx.schoolId,
+          publicId,
+          busId,
+          routeId,
+          driverId: driverId ?? null,
+          caretakerId: caretakerId ?? null,
+          tripType,
+          serviceDate: day,
+          status: TRIP_STATUS.SCHEDULED,
+          timeline: [{ type: 'TRIP_CREATED', message: `Trip created for ${bus.fleetNumber}`, actorId: req?.user?.id }],
+        },
+      ],
+      session ? { session, ordered: true } : {},
+    );
+
+    const manifest = await buildManifest(ctx, trip, { tripType, serviceDate: day, session });
+
+    await recordAudit({
+      action: AUDIT_ACTION.TRIP_CREATED,
+      req,
+      schoolId: ctx.schoolId,
+      target: { type: 'Trip', id: trip._id, publicId: trip.publicId, label: `${bus.fleetNumber} ${tripType}` },
+      context: { route: route.name, expectedStudents: manifest.length },
+      session,
+    });
+
+    return { trip: trip.toObject(), manifestSize: manifest.length };
+  });
+}
+
+/** Snapshot the children expected on this trip. */
+async function buildManifest(ctx, trip, { tripType, serviceDate, session }) {
+  const assignments = await studentsOnBus(ctx, trip.busId, { onDay: serviceDate, tripType });
+
+  if (assignments.length === 0) return [];
+
+  const rows = assignments.map((a) => ({
+    schoolId: ctx.schoolId,
+    tripId: trip._id,
+    studentId: a.studentId?._id ?? a.studentId,
+    assignmentId: a._id,
+    pickupStopId: a.pickupStopId?._id ?? a.pickupStopId,
+    dropStopId: a.dropStopId?._id ?? a.dropStopId,
+    studentName: `${a.studentId?.firstName ?? ''} ${a.studentId?.lastName ?? ''}`.trim(),
+    admissionNumber: a.studentId?.admissionNumber,
+    transportInstructions: a.studentId?.transportInstructions,
+    status: MANIFEST_STATUS.EXPECTED,
+  }));
+
+  return TripStudent.create(rows, session ? { session, ordered: true } : {});
+}
+
+/* -------------------------------------------------------------------------- */
+/* Checklist and start                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Submit the pre-trip vehicle inspection.
+ *
+ * Every item must be answered, and a failed item needs a note. A checklist that
+ * can be submitted blank is a checklist nobody reads.
+ */
+export async function submitChecklist(ctx, tripId, items, { req } = {}) {
+  const trip = await findTripDoc(ctx, tripId);
+
+  if (trip.status !== TRIP_STATUS.SCHEDULED && trip.status !== TRIP_STATUS.TRIP_READY) {
+    throw conflict('The checklist can only be completed before the trip starts.');
+  }
+
+  const answered = new Set(items.map((i) => i.item));
+  const missing = CHECKLIST_ITEMS.filter((item) => !answered.has(item));
+
+  if (missing.length) {
+    throw new AppError(ERROR_CODES.CHECKLIST_INCOMPLETE, 'Every checklist item must be answered.', {
+      details: { missing },
+    });
+  }
+
+  const failedWithoutNote = items.filter((i) => !i.ok && !i.note?.trim());
+  if (failedWithoutNote.length) {
+    throw new AppError(
+      ERROR_CODES.VALIDATION_ERROR,
+      'Add a note explaining each item that failed.',
+      { details: { items: failedWithoutNote.map((i) => i.item) } },
+    );
+  }
+
+  trip.checklist = items;
+  trip.checklistCompletedAt = new Date();
+  trip.checklistCompletedBy = req?.user?.id;
+
+  const failed = items.filter((i) => !i.ok);
+
+  /*
+   * A failed item does not block the trip on its own — a missing first aid kit
+   * is for the school to judge, not for software to decide. It is recorded
+   * prominently and the trip stays in SCHEDULED rather than becoming ready.
+   */
+  if (failed.length === 0 && canTransition(trip.status, TRIP_STATUS.TRIP_READY)) {
+    trip.status = TRIP_STATUS.TRIP_READY;
+  }
+
+  trip.addTimeline({
+    type: 'CHECKLIST_COMPLETED',
+    message: failed.length
+      ? `Checklist completed with ${failed.length} issue(s): ${failed.map((f) => f.item).join(', ')}`
+      : 'Vehicle checklist passed',
+    actorId: req?.user?.id,
+    actorName: req?.user?.fullName,
+    detail: { failed: failed.map((f) => ({ item: f.item, note: f.note })) },
+  });
+
+  await trip.save();
+
+  return { trip: trip.toObject(), failedItems: failed };
+}
+
+/**
+ * Start a trip.
+ *
+ * Gated on the checklist when the school requires one, and on the transition
+ * table — which is what stops a completed trip being restarted.
+ */
+export async function startTrip(ctx, tripId, { location, req } = {}) {
+  const trip = await findTripDoc(ctx, tripId);
+
+  if (trip.status === TRIP_STATUS.IN_TRANSIT) {
+    throw new AppError(ERROR_CODES.TRIP_ALREADY_STARTED, 'This trip has already started.');
+  }
+
+  /*
+   * The checklist gate is checked first. An incomplete checklist is *why* a
+   * SCHEDULED trip cannot move straight to IN_TRANSIT, and "complete the
+   * checklist" is something a crew member can act on, where "SCHEDULED cannot
+   * become IN_TRANSIT" is not.
+   */
+  const school = await School.findById(ctx.schoolId).select('settings').lean();
+
+  if (school?.settings?.requireVehicleChecklist && !trip.checklistCompletedAt) {
+    throw new AppError(
+      ERROR_CODES.CHECKLIST_INCOMPLETE,
+      'Complete the vehicle checklist before starting the trip.',
+    );
+  }
+
+  if (!canTransition(trip.status, TRIP_STATUS.IN_TRANSIT)) {
+    throw invalidTripTransition(trip.status, TRIP_STATUS.IN_TRANSIT);
+  }
+
+  trip.status = TRIP_STATUS.IN_TRANSIT;
+  trip.startedAt = new Date();
+  trip.startedBy = req?.user?.id;
+  if (location) trip.startLocation = toPoint(location.lat, location.lng);
+
+  trip.addTimeline({
+    type: 'TRIP_STARTED',
+    message: 'Trip started',
+    actorId: req?.user?.id,
+    actorName: req?.user?.fullName,
+    location: trip.startLocation,
+  });
+
+  await trip.save();
+  await Bus.updateOne({ _id: trip.busId }, { $set: { status: BUS_STATUS.IN_TRANSIT } });
+
+  await recordAudit({
+    action: AUDIT_ACTION.TRIP_STARTED,
+    req,
+    schoolId: ctx.schoolId,
+    target: { type: 'Trip', id: trip._id, publicId: trip.publicId },
+  });
+
+  return trip.toObject();
+}
+
+/* -------------------------------------------------------------------------- */
+/* Completion and reconciliation                                              */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Reconcile a trip: expected vs boarded vs offboarded vs absent.
+ *
+ * Read-only, so the crew app can show the state before anyone tries to end the
+ * trip — finding out at the depot that a child is unaccounted for is much worse
+ * than finding out two stops earlier.
+ */
+export async function reconcile(ctx, tripId) {
+  const trip = await findTripDoc(ctx, tripId);
+  const manifest = await TripStudent.find({ tripId: trip._id }).lean();
+
+  const counts = countManifest(manifest);
+  const unaccounted = manifest.filter((m) => m.status === MANIFEST_STATUS.ONBOARD);
+
+  return {
+    ...counts,
+    // Still aboard at the end of the run. Must be empty to complete cleanly.
+    unaccounted: unaccounted.map((m) => ({
+      studentId: m.studentId,
+      name: m.studentName,
+      admissionNumber: m.admissionNumber,
+      boardedAt: m.boardedAt,
+      dropStopId: m.dropStopId,
+    })),
+    canComplete: unaccounted.length === 0,
+  };
+}
+
+/**
+ * Complete a trip (docs/WORKFLOWS.md §6).
+ *
+ * Blocks while any child is still ONBOARD. An authorized user may override, and
+ * the override is recorded permanently with a reason — the point is not to make
+ * it impossible, but to make it impossible to do *accidentally* or *silently*.
+ */
+export function completeTrip(ctx, tripId, { location, override, overrideReason, req } = {}) {
+  return inTransaction(async (session) => {
+    const trip = await findTripDoc(ctx, tripId, session);
+
+    if (!canTransition(trip.status, TRIP_STATUS.COMPLETED)) {
+      throw invalidTripTransition(trip.status, TRIP_STATUS.COMPLETED);
+    }
+
+    const manifest = await TripStudent.find({ tripId: trip._id }).session(session).lean();
+    const counts = countManifest(manifest);
+    const stillOnboard = manifest.filter((m) => m.status === MANIFEST_STATUS.ONBOARD);
+
+    if (stillOnboard.length > 0 && !override) {
+      throw reconciliationIncomplete({
+        stillOnboard: stillOnboard.map((m) => ({
+          studentId: String(m.studentId),
+          name: m.studentName,
+          admissionNumber: m.admissionNumber,
+        })),
+        ...counts,
+      });
+    }
+
+    if (stillOnboard.length > 0 && !overrideReason?.trim()) {
+      throw new AppError(
+        ERROR_CODES.VALIDATION_ERROR,
+        'An override needs a reason. It is kept with the trip record permanently.',
+      );
+    }
+
+    trip.status = TRIP_STATUS.COMPLETED;
+    trip.endedAt = new Date();
+    trip.endedBy = req?.user?.id;
+    if (location) trip.endLocation = toPoint(location.lat, location.lng);
+
+    trip.reconciliation = {
+      ...counts,
+      unaccountedStudentIds: stillOnboard.map((m) => m.studentId),
+      completedCleanly: stillOnboard.length === 0,
+      overriddenBy: stillOnboard.length ? req?.user?.id : null,
+      overriddenAt: stillOnboard.length ? new Date() : null,
+      overrideReason: stillOnboard.length ? overrideReason : null,
+    };
+
+    trip.addTimeline({
+      type: stillOnboard.length ? 'TRIP_COMPLETED_WITH_OVERRIDE' : 'TRIP_COMPLETED',
+      message: stillOnboard.length
+        ? `Trip completed with ${stillOnboard.length} student(s) unaccounted for: ${overrideReason}`
+        : 'Trip completed, all students accounted for',
+      actorId: req?.user?.id,
+      actorName: req?.user?.fullName,
+      location: trip.endLocation,
+      detail: counts,
+    });
+
+    await trip.save({ session });
+    await Bus.updateOne({ _id: trip.busId }, { $set: { status: BUS_STATUS.AVAILABLE } }, { session });
+
+    await recordAudit({
+      action: stillOnboard.length
+        ? AUDIT_ACTION.TRIP_RECONCILIATION_OVERRIDDEN
+        : AUDIT_ACTION.TRIP_COMPLETED,
+      req,
+      schoolId: ctx.schoolId,
+      target: { type: 'Trip', id: trip._id, publicId: trip.publicId },
+      context: {
+        ...counts,
+        unaccounted: stillOnboard.map((m) => m.studentName),
+        overrideReason: overrideReason ?? null,
+      },
+      session,
+    });
+
+    return { trip: trip.toObject(), reconciliation: trip.reconciliation };
+  });
+}
+
+/**
+ * Move a trip to an exception state — delayed, deviating, broken down — or back.
+ * Every change is checked against the transition table.
+ */
+export async function changeStatus(ctx, tripId, nextStatus, { reason, req } = {}) {
+  const trip = await findTripDoc(ctx, tripId);
+
+  if (!canTransition(trip.status, nextStatus)) {
+    throw invalidTripTransition(trip.status, nextStatus);
+  }
+
+  const previous = trip.status;
+  trip.status = nextStatus;
+
+  if (nextStatus === TRIP_STATUS.CANCELLED) {
+    trip.cancelledReason = reason;
+  }
+
+  trip.addTimeline({
+    type: `STATUS_${nextStatus}`,
+    message: reason ? `${previous} → ${nextStatus}: ${reason}` : `${previous} → ${nextStatus}`,
+    actorId: req?.user?.id,
+    actorName: req?.user?.fullName,
+  });
+
+  await trip.save();
+  return trip.toObject();
+}
+
+/* -------------------------------------------------------------------------- */
+
+/** Load a trip as a document, scoped to the tenant. Accepts id or publicId. */
+export async function findTripDoc(ctx, tripId, session) {
+  const filter = mongoose.isValidObjectId(tripId)
+    ? { _id: tripId, schoolId: ctx.schoolId }
+    : { publicId: String(tripId).toUpperCase(), schoolId: ctx.schoolId };
+
+  const trip = await Trip.findOne(filter).session(session ?? null);
+  if (!trip) throw notFound('Trip');
+  return trip;
+}
+
+export default {
+  listTrips,
+  getTrip,
+  crewTripsToday,
+  createTrip,
+  submitChecklist,
+  startTrip,
+  reconcile,
+  completeTrip,
+  changeStatus,
+  toServiceDate,
+};

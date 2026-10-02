@@ -96,6 +96,52 @@ describe('error normalization', () => {
     });
   });
 
+  /**
+   * Idempotency.
+   *
+   * The response interceptor rejects with a normalized error, and the data
+   * hooks normalize again on whatever they catch. Without a guard the second
+   * pass sees no `.response` and reports every server error — including a 409
+   * the UI needs to act on — as "cannot reach the server". That bug reached a
+   * browser before it was caught, which is why it is pinned here.
+   */
+  it('is idempotent: normalizing an already-normalized error changes nothing', () => {
+    const once = normalizeError({
+      response: {
+        status: 409,
+        data: {
+          error: {
+            code: 'RECONCILIATION_INCOMPLETE',
+            message: 'Students are still marked as on board.',
+            details: { stillOnboard: [{ name: 'Aarav Deshpande' }] },
+          },
+        },
+      },
+    });
+
+    const twice = normalizeError(once);
+
+    expect(twice).toBe(once);
+    expect(twice.code).toBe('RECONCILIATION_INCOMPLETE');
+    expect(twice.message).toMatch(/still marked as on board/);
+    expect(twice.details.stillOnboard).toHaveLength(1);
+  });
+
+  it('still reports a genuine network failure after a second pass', () => {
+    const once = normalizeError(new Error('boom'));
+    expect(normalizeError(once).code).toBe('NETWORK_ERROR');
+  });
+
+  it('does not expose its internal marker as an enumerable field', () => {
+    const normalized = normalizeError(new Error('boom'));
+    expect(Object.keys(normalized)).toEqual(['code', 'message', 'status']);
+    expect(JSON.parse(JSON.stringify(normalized))).toEqual({
+      code: 'NETWORK_ERROR',
+      message: normalized.message,
+      status: 0,
+    });
+  });
+
   /** A network failure has no response at all — the case most code forgets. */
   it('produces a usable error when the server cannot be reached', () => {
     const normalized = normalizeError(new Error('Network Error'));

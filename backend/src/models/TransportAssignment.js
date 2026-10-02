@@ -154,5 +154,29 @@ export const assignmentInForceAt = (at = new Date()) => ({
   $or: [{ effectiveTo: null }, { effectiveTo: { $gt: at } }],
 });
 
+/**
+ * Assignments in force at any point during a calendar day.
+ *
+ * This is what a trip manifest needs, and it is not the same question as
+ * `assignmentInForceAt`. A service date is stored at UTC midnight, so asking
+ * "in force at that instant" excludes any assignment created later the same
+ * morning — the child would be enrolled for transport and missing from the
+ * manifest, which is precisely the error that leaves someone at a stop.
+ *
+ * Overlap semantics instead: the assignment began before the day ended, and had
+ * not ended before the day began.
+ */
+export const assignmentInForceOnDay = (serviceDate = new Date()) => {
+  const dayStart = new Date(serviceDate);
+  dayStart.setUTCHours(0, 0, 0, 0);
+  const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+
+  return {
+    status: { $ne: ASSIGNMENT_STATUS.SUSPENDED },
+    effectiveFrom: { $lt: dayEnd },
+    $or: [{ effectiveTo: null }, { effectiveTo: { $gt: dayStart } }],
+  };
+};
+
 export const TransportAssignment = mongoose.model('TransportAssignment', transportAssignmentSchema);
 export default TransportAssignment;
