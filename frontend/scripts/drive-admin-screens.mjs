@@ -213,7 +213,7 @@ async function main() {
   log('\nChecking the school switcher…');
   // With no school chosen, the tenant-scoped groups must not be offered: every
   // one of them would answer "this endpoint requires a school".
-  const navBefore = await page.locator('aside nav').innerText();
+  const navBefore = await page.locator('header nav').innerText();
   log(`  tenant screens hidden before choosing a school: ${!/Buses/.test(navBefore)}`);
   if (/Buses/.test(navBefore)) problems.push('platform: tenant screens offered with no school chosen');
 
@@ -227,7 +227,7 @@ async function main() {
   await switcher.selectOption({ label: schoolOption });
   await page.waitForTimeout(1200);
 
-  const navAfter = await page.locator('aside nav').innerText();
+  const navAfter = await page.locator('header nav').innerText();
   log(`  tenant screens offered after choosing one: ${/Buses/.test(navAfter)}`);
   if (!/Buses/.test(navAfter)) problems.push('platform: tenant screens still hidden after choosing a school');
   await shot('15-platform-in-tenant');

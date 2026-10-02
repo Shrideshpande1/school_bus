@@ -39,33 +39,7 @@ no reason given" and clicking through leads nowhere.
 
 ---
 
-### B-03 · Medium · A school admin cannot create a trip
-**Roadmap:** SC-11
 
-`POST /trips` exists and is permissioned (`trip.create`). No screen calls it, and
-`frontend/src/api/resources.js` has no `trips` module at all — `TripsPage` calls
-`api.get` directly and is read-only. Trips therefore exist only via
-`npm run seed:trip`.
-
-*Expected:* create trips for a date from the Trips screen — per bus, or for the whole
-fleet at once.
-
-*Fix:* a `trips` resource module and a create form. **M9.**
-
----
-
-### B-04 · Medium · Devices cannot be registered or revoked from the UI
-**Roadmap:** SC-12
-
-`POST /devices` and `POST /devices/:id/revoke` exist. `SafetyPage` consumes only
-`GET /tracking/devices/offline`, so the only device information in the product is a list
-of the ones that have gone quiet. A school cannot enrol a new phone or revoke a lost one
-without calling the API directly — and a lost crew phone is a device that can still
-publish GPS for a bus full of children.
-
-*Fix:* device management on the Buses screen. **M9.**
-
----
 
 ### B-05 · Medium · School settings and feature flags are unreachable
 **Roadmap:** SA-03, SC-13
@@ -196,6 +170,46 @@ Asia/Kolkata (UTC+5:30); it bites the first tenant that is not.
 ---
 
 ## Fixed
+
+### B-03 · Medium · A school admin cannot create a trip — *fixed*
+**Roadmap:** SC-11
+
+`POST /trips` exists and is permissioned (`trip.create`). No screen calls it, and
+`frontend/src/api/resources.js` has no `trips` module at all — `TripsPage` calls
+`api.get` directly and is read-only. Trips therefore exist only via
+`npm run seed:trip`.
+
+*Expected:* create trips for a date from the Trips screen — per bus, or for the whole
+fleet at once.
+
+**Fixed in M9.3.** `CreateTripsDrawer` creates one run per bus for a date and a
+direction, with the fleet pre-selected and each bus pre-filled with the route it usually
+runs — the common case is "create today", not "create today for bus three". There is no
+bulk endpoint, so it is several calls reported **per bus**, the same contract the offline
+attendance sync uses: one bad row must not lose the other seven. A trip that already
+exists is a *skip*, not a failure — the unique index on
+`{schoolId, busId, serviceDate, tripType}` is what makes a duplicate morning run
+impossible, and reporting that as an error would mislead. Verified in a browser: eight
+trips created from an empty day.
+
+---
+
+### B-04 · Medium · Devices cannot be registered or revoked from the UI — *fixed*
+**Roadmap:** SC-12
+
+`POST /devices` and `POST /devices/:id/revoke` exist. `SafetyPage` consumes only
+`GET /tracking/devices/offline`, so the only device information in the product is a list
+of the ones that have gone quiet. A school cannot enrol a new phone or revoke a lost one
+without calling the API directly — and a lost crew phone is a device that can still
+publish GPS for a bus full of children.
+
+**Fixed in M9.3.** `BusDevicesDrawer`, reached from a Devices action on each bus row —
+scoped to the bus because that is the question being asked, and because `tracking/ping`
+checks the device is registered *to that bus* before accepting a fix. Revoking is
+confirmed and keeps the record, since the positions it already reported are part of those
+trips' history. Verified in a browser: registered and revoked.
+
+---
 
 ### B-15 · High · A stale active school locked a System Admin out — *fixed*
 **Roadmap:** SA-05

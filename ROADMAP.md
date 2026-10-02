@@ -22,15 +22,15 @@ IDs are stable. `BUGS.md` rows and commit messages cite them.
 | Area | ✅ done | 🟡 partial | ⬜ pending | ⛔ deferred |
 |---|---|---|---|---|
 | System Admin | 5 | 2 | 8 | 2 |
-| School Admin | 11 | 5 | 5 | 2 |
+| School Admin | 13 | 3 | 5 | 2 |
 | Transport Manager | 5 | 1 | 2 | — |
 | Contractor | — | 4 | 1 | 1 |
 | Driver | 5 | 1 | 1 | — |
 | Caretaker | 5 | 1 | 2 | — |
 | Teacher | 3 | — | 1 | — |
 | Parent | 4 | 2 | 3 | 1 |
-| Platform and infrastructure | 11 | 1 | 2 | 2 |
-| **Total** | **49** | **17** | **25** | **8** |
+| Platform and infrastructure | 13 | 1 | 2 | 2 |
+| **Total** | **53** | **15** | **25** | **8** |
 
 Milestones M0–M9.2 are delivered and recorded in `PROGRESS.md`. Each row below carries
 the milestone that will close it.
@@ -47,8 +47,8 @@ These block real use today and are the next thing to do:
 
 | | Blocked capability | Rows |
 |---|---|---|
-| 1 | A school admin cannot **create a trip** from the UI | `SC-11` · `B-03` |
-| 2 | Devices cannot be **registered or revoked** | `SC-12` · `B-04` |
+| ~~1~~ | ~~Create a trip from the UI~~ — **fixed M9.3** | `SC-11` · `B-03` |
+| ~~2~~ | ~~Register and revoke a device~~ — **fixed M9.3** | `SC-12` · `B-04` |
 | 3 | Route deviations cannot be **seen or resolved** | `SC-16`, `CA-07` · `B-02` |
 | 4 | A school has **no settings screen** | `SC-13`, `SA-03` · `B-05` |
 
@@ -118,8 +118,8 @@ Incidents/emergencies · Reports · Documents*
 | SC-08 | Parent accounts, linked to children | ✅ | `POST /users` · People → Parents · M8 |
 | SC-09 | Crew logins for staff | ✅ | "Login" on a staff row · M8. Both sides of the staff↔account link are written together since M9 (`B-06`) |
 | SC-10 | Live fleet map | ✅ | `GET /tracking/fleet` · `LiveFleetPage` · M5 |
-| SC-11 | Trips — view, manifest, timeline, reconciliation | 🟡 | All reads built. **No way to create a trip**: `POST /trips` exists, no screen calls it, so trips come only from `npm run seed:trip` · M9 (`B-03`) |
-| SC-12 | Devices | 🟡 | `POST /devices` and `/devices/:id/revoke` exist; only the *offline* list is shown. No register or revoke screen · M9 (`B-04`) |
+| SC-11 | Trips — view, manifest, timeline, reconciliation | ✅ | Reads plus `CreateTripsDrawer` — one run per bus, reported per bus · M9.3 |
+| SC-12 | Devices | ✅ | `BusDevicesDrawer` from each bus row — register, revoke, last reported · M9.3 |
 | SC-13 | School setup — own settings | 🟡 | Only reachable through the platform plane, which needs `platform.cross_tenant`. A school admin holds `school.update` and has **no settings screen** · M11 |
 | SC-14 | Emergencies | ✅ | `/emergencies` · `SafetyPage` + crew SOS · M6 |
 | SC-15 | **Vehicle incidents** | 🟡 | `INCIDENT_TYPE`/`INCIDENT_STATUS` and four `incident.*` permissions exist; **no model, no router, no screen**. A crew member can set a trip to `BREAKDOWN`, and `transport-assignments/transfer` accepts an `incidentId` nothing can produce · not scheduled |
@@ -251,6 +251,8 @@ Announcements · Complaints · Contact · Transport history*
 | PL-13 | Shared design language, light and dark | ✅ | Follows `soft-tracker`'s `UI_GUIDELINES.md` · `docs/UI.md` records the three departures · M9.1 |
 | PL-14 | Right-side drawers for forms and detail panels | ✅ | `components/ui/Drawer.jsx` · ten forms migrated; confirmations stay modal · M9.2 |
 | PL-15 | Table search, sorting, refresh, tooltips | ✅ | Three-state server-side sorting against the repositories' allowlist · M9.2 |
+| PL-17 | Horizontal top navigation | ✅ | Matches the reference's shell; scrolls sideways with chevrons, drawer below `lg` · M9.3 |
+| PL-18 | Table summary chips and "showing X of Y" | ✅ | The totals that answer "what is in here" before a row is read · M9.3 |
 | PL-16 | Infinite scroll on tables | ⛔ | Deferred by decision — the look is adopted, the mechanism is not. `docs/UI.md` |
 | PL-09 | Eight Playwright browser drivers | ✅ | M6–M9, including `drive:journey`, which builds a school from nothing and writes a defect list rather than stopping at the first failure |
 | PL-10 | **Installable PWA + offline shell** | ⬜ | `frontend/public/` holds one file. The outbox protects writes, not the app shell · M14 |

@@ -1,5 +1,14 @@
 import { useCallback, useState } from 'react';
-import { Bus as BusIcon, Plus, Pencil } from 'lucide-react';
+import {
+  Bus as BusIcon,
+  CircleCheck,
+  Pencil,
+  Plus,
+  Radio,
+  Smartphone,
+  Users,
+  Wrench,
+} from 'lucide-react';
 
 import { buses as busesApi } from '../../api/resources.js';
 import { useList, useDebounced } from '../../hooks/useResource.js';
@@ -15,6 +24,7 @@ import {
   Badge,
 } from '../../components/ui/index.js';
 import { BusFormModal } from './BusFormModal.jsx';
+import { BusDevicesDrawer } from './BusDevicesDrawer.jsx';
 
 /**
  * Fleet list.
@@ -28,6 +38,7 @@ export function BusesPage() {
   const { can } = usePermission();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
+  const [devicesFor, setDevicesFor] = useState(null);
   const debouncedSearch = useDebounced(search);
 
   const fetcher = useCallback((query) => busesApi.list({ ...query, q: debouncedSearch }), [debouncedSearch]);
@@ -85,19 +96,62 @@ export function BusesPage() {
       header: '',
       align: 'right',
       hideOnMobile: true,
-      render: (bus) =>
-        can(P.BUS_UPDATE) && (
-          <RowActions>
+      render: (bus) => (
+        <RowActions>
+          {can(P.DEVICE_VIEW) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={Smartphone}
+              aria-label={`Devices on ${bus.fleetNumber}`}
+              onClick={() => setDevicesFor(bus)}
+            >
+              Devices
+            </Button>
+          )}
+          {can(P.BUS_UPDATE) && (
             <Button variant="ghost" size="sm" icon={Pencil} onClick={() => setEditing(bus)}>
               Edit
             </Button>
-          </RowActions>
-        ),
+          )}
+        </RowActions>
+      ),
     },
   ];
 
+  /** The shape of the fleet, before a single row is read. */
+  const summary = meta?.total
+    ? [
+        { label: 'Fleet', value: meta.total, tone: 'info', icon: BusIcon },
+        {
+          label: 'Available',
+          value: items.filter((b) => b.status === 'AVAILABLE').length,
+          tone: 'ok',
+          icon: CircleCheck,
+        },
+        {
+          label: 'On route',
+          value: items.filter((b) => b.status === 'ASSIGNED').length,
+          tone: 'info',
+          icon: Radio,
+        },
+        {
+          label: 'Maintenance',
+          value: items.filter((b) => b.status === 'MAINTENANCE').length,
+          tone: 'warn',
+          icon: Wrench,
+        },
+        {
+          label: 'Seats',
+          value: items.reduce((sum, b) => sum + (b.capacity ?? 0), 0),
+          tone: 'idle',
+          icon: Users,
+        },
+      ]
+    : undefined;
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <PageHeader
         title="Buses"
         description="School-owned and contracted vehicles"
@@ -120,6 +174,7 @@ export function BusesPage() {
         onPage={setPage}
         sort={query.sort}
         onSort={(next) => setFilter({ sort: next })}
+        summary={summary}
         onRefresh={reload}
         refreshing={loading}
         onRetry={reload}
@@ -141,6 +196,10 @@ export function BusesPage() {
           )
         }
       />
+
+      {devicesFor && (
+        <BusDevicesDrawer bus={devicesFor} onClose={() => setDevicesFor(null)} />
+      )}
 
       {editing && (
         <BusFormModal

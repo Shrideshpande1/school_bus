@@ -7,12 +7,16 @@ import {
   ClipboardCheck,
   Clock,
   MapPin,
+  Plus,
   RefreshCw,
   Users,
 } from 'lucide-react';
 
 import { api, unwrap } from '../../api/client.js';
 import { useRecord } from '../../hooks/useResource.js';
+import { usePermission } from '../../hooks/useAuth.js';
+import { PERMISSIONS as P } from '../../constants/permissions.js';
+import { CreateTripsDrawer } from './CreateTripsDrawer.jsx';
 import {
   Alert,
   Badge,
@@ -43,6 +47,8 @@ export function TripsPage() {
   const [serviceDate, setServiceDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [status, setStatus] = useState('');
   const [selectedTripId, setSelectedTripId] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const { can } = usePermission();
 
   const fetchTrips = useCallback(
     () =>
@@ -60,7 +66,17 @@ export function TripsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Trips" description="Every run, with who travelled and how it ended" />
+      <PageHeader
+        title="Trips"
+        description="Every run, with who travelled and how it ended"
+        action={
+          can(P.TRIP_CREATE) && (
+            <Button icon={Plus} onClick={() => setCreating(true)}>
+              Create trips
+            </Button>
+          )
+        }
+      />
 
       {/* Filters use the same notched fields as every form, rather than a
           bare input with a label beside it. */}
@@ -107,8 +123,28 @@ export function TripsPage() {
           <EmptyState
             title="No trips on this date"
             description="Trips are created for each bus and run, usually one in the morning and one in the afternoon."
+            action={
+              can(P.TRIP_CREATE) && (
+                <Button icon={Plus} onClick={() => setCreating(true)}>
+                  Create trips
+                </Button>
+              )
+            }
           />
         </Card>
+      )}
+
+      {creating && (
+        <CreateTripsDrawer
+          serviceDate={serviceDate}
+          onClose={() => setCreating(false)}
+          onCreated={(date) => {
+            // Jump to the date the trips were made for, so they are visible
+            // immediately rather than behind a filter the user forgot to move.
+            setServiceDate(date);
+            reload();
+          }}
+        />
       )}
 
       {!loading && !error && trips?.length > 0 && (

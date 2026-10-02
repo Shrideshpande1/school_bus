@@ -20,6 +20,15 @@ import { Button, IconButton } from './Button.jsx';
  * who use these screens are as likely to be on a phone as at a desk — so small
  * screens get stacked cards built from the same column definitions.
  */
+/** Chip accents, reusing the product's status vocabulary rather than new colours. */
+const SUMMARY_TONES = {
+  idle: 'text-gray-400 dark:text-gray-500',
+  ok: 'text-status-ok dark:text-status-ok-dk',
+  warn: 'text-status-warn dark:text-status-warn-dk',
+  danger: 'text-status-danger dark:text-status-danger-dk',
+  info: 'text-brand-500',
+};
+
 export function DataTable({
   columns,
   items,
@@ -49,6 +58,15 @@ export function DataTable({
   /** Shown beside the search box when given. The reference puts one on every table. */
   onRefresh,
   refreshing = false,
+  /**
+   * The chip row above the table — `[{ label, value, count, tone, icon }]`.
+   *
+   * The reference puts one on every list: the totals that answer "what is in
+   * here" before you read a single row, and which otherwise need a query the
+   * user has to think of. Chips are not filters; they are the shape of the
+   * data.
+   */
+  summary,
 }) {
   const showControls = Boolean(onSearch || toolbar || onRefresh);
 
@@ -93,6 +111,37 @@ export function DataTable({
               className={clsx('ml-auto', refreshing && 'animate-spin')}
             />
           )}
+        </div>
+      )}
+
+      {summary?.length > 0 && (
+        <div className="flex flex-wrap gap-px overflow-hidden rounded border border-gray-200 bg-gray-200 dark:border-gray-700 dark:bg-gray-700">
+          {summary.map((chip) => (
+            <div
+              key={chip.label}
+              className="flex min-w-36 flex-1 items-center gap-2 bg-white px-3 py-2 dark:bg-gray-800"
+            >
+              {chip.icon && (
+                <chip.icon
+                  className={clsx('size-4 shrink-0', SUMMARY_TONES[chip.tone] ?? SUMMARY_TONES.idle)}
+                  aria-hidden="true"
+                />
+              )}
+              <div className="min-w-0">
+                <p className="truncate text-[11px] uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  {chip.label}
+                </p>
+                <p className="truncate text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+                  {chip.value}
+                  {chip.count != null && (
+                    <span className="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400">
+                      ({chip.count})
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -240,7 +289,14 @@ export function DataTable({
         )}
       </div>
 
-      {meta?.pageCount > 1 && <Pagination meta={meta} onPage={onPage} />}
+      {!loading && !error && !isEmpty && meta?.total > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
+          <span>
+            Showing {items.length} of {meta.total.toLocaleString()}
+          </span>
+          {meta.pageCount > 1 && <Pagination meta={meta} onPage={onPage} />}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import clsx from 'clsx';
 import { Building2 } from 'lucide-react';
 
 import { platform as platformApi } from '../../api/resources.js';
@@ -22,7 +23,7 @@ import { Select } from '../../components/ui/index.js';
  * Rendered only for operators; everyone else sees their own school's name in
  * the same place, and has no second school to switch to.
  */
-export function SchoolSwitcher() {
+export function SchoolSwitcher({ className }) {
   const dispatch = useDispatch();
   const tenant = useSelector(selectTenant);
 
@@ -39,7 +40,7 @@ export function SchoolSwitcher() {
   if (failed) return null;
 
   return (
-    <div className="flex min-w-0 max-w-xs items-center gap-2">
+    <div className={clsx('flex min-w-0 max-w-xs items-center gap-2', className)}>
       <Building2 className="size-4 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
       <Select
         aria-label="Act in a school"

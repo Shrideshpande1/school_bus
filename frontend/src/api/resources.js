@@ -63,6 +63,55 @@ export const students = {
   unlinkParent: (id, parentUserId) => api.delete(`/students/${id}/parents/${parentUserId}`).then(unwrap),
 };
 
+/**
+ * Trips. `list` takes a service date; `create` builds one run for one bus.
+ *
+ * There is no bulk endpoint, so creating a day for a whole fleet is several
+ * calls — `createMany` below does that and reports per bus rather than
+ * failing the lot, the same contract the offline attendance sync uses.
+ */
+export const trips = {
+  list: (query) => api.get('/trips', { params: params(query) }).then(unwrap),
+  get: (id) => api.get(`/trips/${id}`).then(unwrap),
+  create: (body) => api.post('/trips', body).then(unwrap),
+
+  /**
+   * One request per bus, reported per bus.
+   *
+   * A trip that already exists for that bus, date and type answers 409 — the
+   * unique index is what guarantees a morning run cannot be created twice —
+   * and that is a *skip*, not a failure. Anything else is reported against the
+   * bus it happened to, so creating eight trips with one bad route tells you
+   * which one rather than "something went wrong".
+   */
+  createMany: async (buses, common) => {
+    const results = [];
+
+    for (const bus of buses) {
+      try {
+        const trip = await trips.create({ ...common, busId: bus.busId, routeId: bus.routeId });
+        results.push({ busId: bus.busId, fleetNumber: bus.fleetNumber, status: 'created', trip });
+      } catch (err) {
+        const code = err?.response?.data?.error?.code ?? err?.code;
+        results.push({
+          busId: bus.busId,
+          fleetNumber: bus.fleetNumber,
+          status: code === 'CONFLICT' || code === 'DUPLICATE_RESOURCE' ? 'exists' : 'failed',
+          message: err?.response?.data?.error?.message ?? err?.message,
+        });
+      }
+    }
+
+    return {
+      results,
+      summary: results.reduce(
+        (acc, r) => ({ ...acc, [r.status]: (acc[r.status] ?? 0) + 1 }),
+        {},
+      ),
+    };
+  },
+};
+
 export const assignments = {
   create: (body) => api.post('/transport-assignments', body).then(unwrap),
   end: (id, body) => api.post(`/transport-assignments/${id}/end`, body).then(unwrap),
@@ -132,6 +181,7 @@ export default {
   devices,
   routes,
   students,
+  trips,
   assignments,
   drivers,
   caretakers,
