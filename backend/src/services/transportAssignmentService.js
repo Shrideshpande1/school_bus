@@ -78,12 +78,30 @@ export function currentAssignmentFor(ctx, studentId, { at = new Date(), session 
  * The *effective* one is the temporary if present — that is the whole point of a
  * replacement bus — so callers take the first element.
  */
-export async function effectiveAssignmentsFor(ctx, studentId, { at = new Date() } = {}) {
-  const assignments = await TransportAssignment.find({
+export async function effectiveAssignmentsFor(ctx, studentId, { at = new Date(), detailed = false } = {}) {
+  let query = TransportAssignment.find({
     schoolId: ctx.schoolId,
     studentId,
     ...assignmentInForceAt(at),
-  }).lean();
+  });
+
+  /*
+   * Opt-in, because most callers want ids and comparing a populated document
+   * to an id silently fails. Screens facing a person ask for `detailed`: a
+   * parent should read "Latur Market", not "your assigned stop".
+   *
+   * The selected fields are deliberately narrow — a parent has no business
+   * receiving a bus's chassis number alongside its fleet number.
+   */
+  if (detailed) {
+    query = query
+      .populate('busId', 'fleetNumber registrationNumber publicId')
+      .populate('routeId', 'name code publicId')
+      .populate('pickupStopId', 'name sequence publicId')
+      .populate('dropStopId', 'name sequence publicId');
+  }
+
+  const assignments = await query.lean();
 
   return assignments.sort((a, b) =>
     a.kind === ASSIGNMENT_KIND.TEMPORARY ? -1 : b.kind === ASSIGNMENT_KIND.TEMPORARY ? 1 : 0,

@@ -16,7 +16,8 @@
     "test:watch": "vitest",
     "drive": "node scripts/drive.mjs",
     "drive:headed": "node scripts/drive.mjs --headed",
-    "drive:crew": "node scripts/drive-crew.mjs"
+    "drive:crew": "node scripts/drive-crew.mjs",
+    "drive:tracking": "node scripts/drive-tracking.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

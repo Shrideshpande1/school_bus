@@ -57,15 +57,6 @@ export const TripsPage = () => (
 
 /* M5 — realtime ------------------------------------------------------------ */
 
-export const LiveFleetPage = () => (
-  <Pending
-    title="Live fleet"
-    description="Where every bus is right now"
-    milestone="M5"
-    delivers="Live map, per-bus detail, GPS health, ETA and route-deviation alerts."
-  />
-);
-
 export const SafetyPage = () => (
   <Pending
     title="Safety"
@@ -87,24 +78,6 @@ export const CrewEmergencyPage = () => (
 );
 
 /* Parent ------------------------------------------------------------------- */
-
-export const FamilyPage = () => (
-  <Pending
-    title="My children"
-    description="Today's transport"
-    milestone="M5"
-    delivers="Each child's bus, boarding status, current stop and estimated arrival."
-  />
-);
-
-export const FamilyTrackPage = () => (
-  <Pending
-    title="Live bus"
-    description="Follow your child's bus"
-    milestone="M5"
-    delivers="A live map of your child's bus only, with the route, stops and arrival estimate."
-  />
-);
 
 export const FamilyNotificationsPage = () => (
   <Pending

@@ -17,6 +17,11 @@
     "seed": "npm --prefix backend run seed",
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down",
-    "infra:reset": "docker compose down -v && docker compose up -d"
+    "infra:reset": "docker compose down -v && docker compose up -d",
+    "seed:trip": "npm --prefix backend run seed:trip",
+    "simulate": "npm --prefix backend run simulate",
+    "drive": "npm --prefix frontend run drive",
+    "drive:crew": "npm --prefix frontend run drive:crew",
+    "drive:tracking": "npm --prefix frontend run drive:tracking"
   }
 }

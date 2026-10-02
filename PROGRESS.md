@@ -13,8 +13,8 @@ boundary. See `CLAUDE.md` for the coding contract and `docs/` for domain detail.
 | M2 — Frontend shell & auth | ✅ Done |
 | M3 — Core domain & admin CRUD | ✅ Done |
 | M4 — Trips, boarding & reconciliation | ✅ Done |
-| M5 — Realtime GPS & live tracking | 🟡 Next |
-| M6 — Seed, verify & document | ⬜ Not started |
+| M5 — Realtime GPS & live tracking | ✅ Done |
+| M6 — Seed, verify & document | 🟡 Next |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done
 
@@ -170,16 +170,46 @@ then **goes offline**, boards another, and comes back online:
 
 ## M5 — Realtime GPS & live tracking
 
-- [ ] Tracking ingest with active-assignment validation
-- [ ] Redis current-location state
-- [ ] Sampled history worker (never every tick)
-- [ ] Socket.IO authenticated handshake + server-side room authorization
-- [ ] Stop geofence events
-- [ ] Route deviation detection with grace period
-- [ ] Stale-GPS escalation watcher
-- [ ] NotificationService + BullMQ fan-out
-- [ ] Live fleet dashboard, bus detail, parent live map
-- [ ] Docs: `REALTIME.md`, `API.md`
+- [x] `POST /tracking/ping` — registered device + active trip + crew-on-this-trip
+- [x] Redis current position with TTL; `SET NX EX` sampling to `locationHistory`
+- [x] TTL index on history, so retention is enforced by the database
+- [x] Socket.IO with authenticated handshake and server-side room authorization
+- [x] Stop geofences: approaching / at / left, each emitted once
+- [x] Route deviation behind three gates — accuracy, distance, duration
+- [x] GPS health escalation, re-aged client-side so a dead device visibly goes stale
+- [x] `MapView` abstraction: Google when keyed, Leaflet/OSM otherwise
+- [x] Live fleet map, ordered by what needs attention
+- [x] Parent live map — their own child's bus only
+- [x] GPS simulator driving the real HTTP API (`npm run simulate`)
+- [x] Route-level code splitting: main bundle 557kB → 405kB
+- [x] 39 tracking tests, 184 backend in total
+- [x] Docs: `REALTIME.md`
+
+### Verified in a real browser
+`npm run drive:tracking` opens the admin fleet map and a parent's phone-sized
+view at once while the simulator drives a trip:
+
+- the socket connects and the bus marker moves within 12 seconds
+- geofence events fire in order — approaching Barshi Road, arrived at Barshi Road
+- the parent's browser receives **exactly one** bus id, checked by reading the
+  network and websocket payloads rather than the rendered page
+
+### The bug that mattered
+`GET /tracking/fleet` was gated on `live_location.view` — which parents hold,
+because they need it for their own child's bus. Every parent was being handed
+the whole fleet. It passed every backend test, because no test asked what a
+*parent* got back, and it was invisible on screen because the UI filtered to one
+bus client-side.
+
+The browser check caught it by inspecting payloads instead of pixels. Scoping
+now happens inside the service, so no future route can reintroduce it, and five
+unit tests pin the per-role answer.
+
+### Also caught
+| Issue | Why it mattered |
+|---|---|
+| Trip public ids counted per school, indexed globally | The second school's first trip each day would collide. Now unique per school, with a retry for the count-then-insert race. |
+| Parent saw "your assigned stop" | Assignments returned ids, not names. Population is now opt-in, so internal callers that compare ids are unaffected. |
 
 ## M6 — Seed, verify & document
 

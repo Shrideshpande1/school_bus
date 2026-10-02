@@ -39,3 +39,5 @@ export { TransportAssignment, assignmentInForceAt } from './TransportAssignment.
 export { Trip } from './Trip.js';
 export { TripStudent } from './TripStudent.js';
 export { AttendanceEvent } from './AttendanceEvent.js';
+export { LocationHistory } from './LocationHistory.js';
+export { RouteDeviationEvent } from './RouteDeviationEvent.js';

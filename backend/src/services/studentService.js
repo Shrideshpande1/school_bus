@@ -76,7 +76,7 @@ export async function getStudent(ctx, id, { includeSensitive = false } = {}) {
   });
 
   const [assignments, parents] = await Promise.all([
-    effectiveAssignmentsFor(ctx, student._id),
+    effectiveAssignmentsFor(ctx, student._id, { detailed: true }),
     User.find({ _id: { $in: student.parentUserIds ?? [] } })
       .select('firstName lastName email phone publicId')
       .lean(),
@@ -106,7 +106,7 @@ export async function childrenOf(ctx, parentUserId) {
   return Promise.all(
     students.map(async (student) => ({
       ...student,
-      assignments: await effectiveAssignmentsFor(ctx, student._id),
+      assignments: await effectiveAssignmentsFor(ctx, student._id, { detailed: true }),
     })),
   );
 }

@@ -202,25 +202,43 @@ export function createTrip(ctx, params, { req } = {}) {
       );
     }
 
-    const publicId = await Trip.nextPublicId(ctx.schoolId, day);
+    /*
+     * The sequence is derived by counting, which is a read-modify-write: two
+     * trips created at the same moment would pick the same number. The unique
+     * index rejects the loser, so retry with the next number rather than
+     * surfacing a duplicate-key error to an administrator.
+     */
+    let trip;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const publicId = await Trip.nextPublicId(ctx.schoolId, day, attempt);
 
-    const [trip] = await Trip.create(
-      [
-        {
-          schoolId: ctx.schoolId,
-          publicId,
-          busId,
-          routeId,
-          driverId: driverId ?? null,
-          caretakerId: caretakerId ?? null,
-          tripType,
-          serviceDate: day,
-          status: TRIP_STATUS.SCHEDULED,
-          timeline: [{ type: 'TRIP_CREATED', message: `Trip created for ${bus.fleetNumber}`, actorId: req?.user?.id }],
-        },
-      ],
-      session ? { session, ordered: true } : {},
-    );
+      try {
+        [trip] = await Trip.create(
+          [
+            {
+              schoolId: ctx.schoolId,
+              publicId,
+              busId,
+              routeId,
+              driverId: driverId ?? null,
+              caretakerId: caretakerId ?? null,
+              tripType,
+              serviceDate: day,
+              status: TRIP_STATUS.SCHEDULED,
+              timeline: [
+                { type: 'TRIP_CREATED', message: `Trip created for ${bus.fleetNumber}`, actorId: req?.user?.id },
+              ],
+            },
+          ],
+          session ? { session, ordered: true } : {},
+        );
+        break;
+      } catch (err) {
+        // Only a publicId collision is worth retrying; anything else is real.
+        const collidedOnPublicId = err?.code === 11000 && err?.keyPattern?.publicId;
+        if (!collidedOnPublicId || attempt === 4) throw err;
+      }
+    }
 
     const manifest = await buildManifest(ctx, trip, { tripType, serviceDate: day, session });
 

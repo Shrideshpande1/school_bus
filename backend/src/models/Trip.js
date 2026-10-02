@@ -59,8 +59,15 @@ const tripSchema = new Schema(
   {
     schoolId: { type: Schema.Types.ObjectId, ref: 'School', required: true, index: true },
 
-    /** Date plus a daily sequence: TRIP-20261002-0007. How operations refer to it. */
-    publicId: { type: String, unique: true, immutable: true },
+    /**
+     * Date plus a daily sequence: TRIP-20261002-0007. How operations refer to it.
+     *
+     * The sequence restarts per school per day, so a school's first trip of the
+     * morning is always 0001 — numbering that interleaved across tenants would
+     * be meaningless to the people reading it. That makes the id unique within
+     * a school rather than globally; see the compound index below.
+     */
+    publicId: { type: String, required: true, immutable: true },
 
     busId: { type: Schema.Types.ObjectId, ref: 'Bus', required: true, index: true },
     routeId: { type: Schema.Types.ObjectId, ref: 'Route', required: true, index: true },
@@ -139,6 +146,14 @@ const tripSchema = new Schema(
 
 /** One trip per bus per type per day — a bus cannot run two morning runs. */
 tripSchema.index({ schoolId: 1, busId: 1, serviceDate: 1, tripType: 1 }, { unique: true });
+
+/**
+ * Public ids are unique within a school, not globally, because the daily
+ * sequence restarts per school. Every lookup is tenant-scoped already, so this
+ * is the correct constraint — a global unique index would make the second
+ * school's first trip of the day collide with the first school's.
+ */
+tripSchema.index({ schoolId: 1, publicId: 1 }, { unique: true });
 tripSchema.index({ schoolId: 1, serviceDate: -1, status: 1 });
 tripSchema.index({ schoolId: 1, status: 1 });
 tripSchema.index({ schoolId: 1, driverId: 1, serviceDate: -1 });
@@ -172,8 +187,11 @@ tripSchema.methods.addTimeline = function addTimeline(entry) {
   return this;
 };
 
-/** Build the date-plus-sequence public id. */
-tripSchema.statics.nextPublicId = async function nextPublicId(schoolId, serviceDate) {
+/**
+ * Build the date-plus-sequence public id.
+ * `offset` lets a caller skip past a number that just collided.
+ */
+tripSchema.statics.nextPublicId = async function nextPublicId(schoolId, serviceDate, offset = 0) {
   const dayStart = new Date(serviceDate);
   dayStart.setUTCHours(0, 0, 0, 0);
   const dayEnd = new Date(dayStart.getTime() + 86_400_000);
@@ -184,7 +202,7 @@ tripSchema.statics.nextPublicId = async function nextPublicId(schoolId, serviceD
     serviceDate: { $gte: dayStart, $lt: dayEnd },
   });
 
-  return tripPublicId(dayStart, count + 1);
+  return tripPublicId(dayStart, count + 1 + offset);
 };
 
 export const Trip = mongoose.model('Trip', tripSchema);

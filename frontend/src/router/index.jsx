@@ -8,7 +8,13 @@
  *
  * This is navigation, not security. The server checks the same permission on
  * every request (ADR-009).
+ *
+ * Screens are lazy-loaded per route. A parent on a phone — which is most of
+ * this product's traffic — should not download the fleet administration
+ * screens they can never open, and a caretaker on a weak connection should not
+ * wait for the charting library before seeing their manifest.
  */
+import { lazy, Suspense } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 import {
   Bus,
@@ -26,18 +32,24 @@ import { RequireAuth, RequireGuest, RequirePermission, RoleHome } from './guards
 import { AppLayout } from '../layouts/AppLayout.jsx';
 import { CrewLayout } from '../layouts/CrewLayout.jsx';
 import { ParentLayout } from '../layouts/ParentLayout.jsx';
-import { LoginPage } from '../modules/auth/LoginPage.jsx';
-import { ProfilePage } from '../modules/auth/ProfilePage.jsx';
+import { LoadingState } from '../components/ui/index.js';
 import { NotFoundPage, ForbiddenPage, RouteErrorPage } from '../modules/misc/ErrorPages.jsx';
 import { PERMISSIONS as P } from '../constants/permissions.js';
-import * as Pages from '../modules/dashboard/Placeholders.jsx';
-import { BusesPage } from '../modules/buses/BusesPage.jsx';
-import { ContractorsPage } from '../modules/contractors/ContractorsPage.jsx';
-import { RoutesPage } from '../modules/routes/RoutesPage.jsx';
-import { StudentsPage } from '../modules/students/StudentsPage.jsx';
-import { CrewTripPage } from '../modules/crew/CrewTripPage.jsx';
-import { CrewManifestPage } from '../modules/crew/CrewManifestPage.jsx';
-import { CrewChecklistPage } from '../modules/crew/CrewChecklistPage.jsx';
+
+/* Eager: the login screen is the first thing most sessions render. */
+import { LoginPage } from '../modules/auth/LoginPage.jsx';
+
+const ProfilePage = lazy(() => import('../modules/auth/ProfilePage.jsx'));
+const BusesPage = lazy(() => import('../modules/buses/BusesPage.jsx'));
+const ContractorsPage = lazy(() => import('../modules/contractors/ContractorsPage.jsx'));
+const RoutesPage = lazy(() => import('../modules/routes/RoutesPage.jsx'));
+const StudentsPage = lazy(() => import('../modules/students/StudentsPage.jsx'));
+const LiveFleetPage = lazy(() => import('../modules/tracking/LiveFleetPage.jsx'));
+const CrewTripPage = lazy(() => import('../modules/crew/CrewTripPage.jsx'));
+const CrewManifestPage = lazy(() => import('../modules/crew/CrewManifestPage.jsx'));
+const CrewChecklistPage = lazy(() => import('../modules/crew/CrewChecklistPage.jsx'));
+const FamilyPage = lazy(() => import('../modules/parent/FamilyPage.jsx'));
+const FamilyTrackPage = lazy(() => import('../modules/parent/FamilyTrackPage.jsx'));
 
 /** Sidebar definition for the desk portals. Filtered by permission at render. */
 const adminNavigation = [
@@ -67,12 +79,28 @@ const adminNavigation = [
   },
 ];
 
-/** Wraps an element in a permission gate. */
+/** Wrap a lazy screen so its chunk can load without blanking the shell. */
+const screen = (element) => (
+  <Suspense fallback={<LoadingState label="Loading…" className="py-16" />}>{element}</Suspense>
+);
+
+/** Wrap a lazy screen in a permission gate. */
 const gated = (permissions, element, { requireAll = false } = {}) => (
   <RequirePermission permissions={permissions} requireAll={requireAll}>
-    {element}
+    {screen(element)}
   </RequirePermission>
 );
+
+/**
+ * Screens still to be built share one module, so each is pulled out by name.
+ * They disappear from here as the milestones that own them land.
+ */
+const pending = (name) => {
+  const Pending = lazy(() =>
+    import('../modules/dashboard/Placeholders.jsx').then((m) => ({ default: m[name] })),
+  );
+  return <Pending />;
+};
 
 export const router = createBrowserRouter([
   {
@@ -95,17 +123,17 @@ export const router = createBrowserRouter([
           {
             element: <AppLayout navigation={adminNavigation} title="Transport" />,
             children: [
-              { path: 'dashboard', element: <Pages.FleetDashboard /> },
-              { path: 'live', element: gated([P.LIVE_LOCATION_VIEW], <Pages.LiveFleetPage />) },
-              { path: 'trips', element: gated([P.TRIP_VIEW], <Pages.TripsPage />) },
-              { path: 'safety', element: gated([P.INCIDENT_VIEW, P.EMERGENCY_VIEW], <Pages.SafetyPage />) },
+              { path: 'dashboard', element: screen(pending('FleetDashboard')) },
+              { path: 'live', element: gated([P.LIVE_LOCATION_VIEW], <LiveFleetPage />) },
+              { path: 'trips', element: gated([P.TRIP_VIEW], pending('TripsPage')) },
+              { path: 'safety', element: gated([P.INCIDENT_VIEW, P.EMERGENCY_VIEW], pending('SafetyPage')) },
               { path: 'buses', element: gated([P.BUS_VIEW], <BusesPage />) },
               { path: 'contractors', element: gated([P.CONTRACTOR_VIEW], <ContractorsPage />) },
               { path: 'routes', element: gated([P.ROUTE_VIEW], <RoutesPage />) },
               { path: 'students', element: gated([P.STUDENT_VIEW], <StudentsPage />) },
-              { path: 'people', element: gated([P.DRIVER_VIEW, P.PARENT_VIEW], <Pages.PeoplePage />) },
-              { path: 'platform', element: gated([P.CROSS_TENANT_ACCESS], <Pages.PlatformPage />) },
-              { path: 'profile', element: <ProfilePage /> },
+              { path: 'people', element: gated([P.DRIVER_VIEW, P.PARENT_VIEW], pending('PeoplePage')) },
+              { path: 'platform', element: gated([P.CROSS_TENANT_ACCESS], pending('PlatformPage')) },
+              { path: 'profile', element: screen(<ProfilePage />) },
             ],
           },
 
@@ -117,7 +145,7 @@ export const router = createBrowserRouter([
               { index: true, element: gated([P.TRIP_VIEW], <CrewTripPage />) },
               { path: 'manifest', element: gated([P.MANIFEST_VIEW], <CrewManifestPage />) },
               { path: 'checklist', element: gated([P.CHECKLIST_SUBMIT], <CrewChecklistPage />) },
-              { path: 'emergency', element: gated([P.EMERGENCY_CREATE], <Pages.CrewEmergencyPage />) },
+              { path: 'emergency', element: gated([P.EMERGENCY_CREATE], pending('CrewEmergencyPage')) },
             ],
           },
 
@@ -126,12 +154,12 @@ export const router = createBrowserRouter([
             path: 'family',
             element: <ParentLayout />,
             children: [
-              { index: true, element: gated([P.CHILD_VIEW], <Pages.FamilyPage />) },
-              { path: 'track', element: gated([P.LIVE_LOCATION_VIEW], <Pages.FamilyTrackPage />) },
-              { path: 'notifications', element: gated([P.NOTIFICATION_VIEW], <Pages.FamilyNotificationsPage />) },
-              // The same profile screen, inside the parent shell: reaching the
-              // admin layout would show a sidebar filtered down to nothing.
-              { path: 'account', element: <ProfilePage /> },
+              { index: true, element: gated([P.CHILD_VIEW], <FamilyPage />) },
+              { path: 'track', element: gated([P.LIVE_LOCATION_VIEW], <FamilyTrackPage />) },
+              { path: 'notifications', element: gated([P.NOTIFICATION_VIEW], pending('FamilyNotificationsPage')) },
+              // The same profile screen inside the parent shell: the admin
+              // layout would show a sidebar filtered down to nothing.
+              { path: 'account', element: screen(<ProfilePage />) },
             ],
           },
 

@@ -11,6 +11,7 @@ import { env } from './src/config/env.js';
 import { logger } from './src/config/logger.js';
 import { connectDatabase, disconnectDatabase, supportsTransactions } from './src/config/db.js';
 import { connectRedis, disconnectRedis } from './src/config/redis.js';
+import { createSocketServer, closeSocketServer } from './src/sockets/index.js';
 import './src/models/index.js';
 
 const log = logger.child({ module: 'server' });
@@ -34,6 +35,9 @@ async function start() {
   const app = createApp();
   const server = createServer(app);
 
+  // Shares the HTTP server, so one port serves the API and the socket upgrade.
+  createSocketServer(server);
+
   server.listen(env.PORT, () => {
     log.info(
       { port: env.PORT, env: env.NODE_ENV, googleAuth: env.googleEnabled },
@@ -52,6 +56,8 @@ async function start() {
 
     // Stop accepting connections, let in-flight requests finish.
     server.close(async () => {
+      // Sockets first: an open websocket keeps the server from closing.
+      await closeSocketServer();
       await disconnectDatabase();
       await disconnectRedis();
       log.info('Shutdown complete');
