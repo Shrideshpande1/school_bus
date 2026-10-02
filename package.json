@@ -26,6 +26,7 @@
     "verify:logins": "npm --prefix backend run verify:logins",
     "drive:notifications": "npm --prefix frontend run drive:notifications",
     "drive:admin": "npm --prefix frontend run drive:admin",
+    "drive:onboarding": "npm --prefix frontend run drive:onboarding",
     "worker": "npm --prefix backend run worker"
   }
 }

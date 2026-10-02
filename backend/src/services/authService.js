@@ -156,6 +156,12 @@ export const publicUser = (user, school) => ({
     : null,
   // Drives UI affordances only. The server never trusts this back.
   childCount: user.childStudentIds?.length ?? 0,
+  /*
+   * Lets the client route straight to the change-password screen rather than
+   * discovering it by collecting a 403 on every other request. The server
+   * enforces the same thing in `requirePasswordChange`.
+   */
+  mustChangePassword: Boolean(user.mustChangePassword),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -218,7 +224,13 @@ export async function login({ email, password, schoolSlug, deviceId }, req) {
     throw invalidCredentials();
   }
 
-  if (user.status !== USER_STATUS.ACTIVE) {
+  /*
+   * PENDING_INVITE is allowed through: a first sign-in on a temporary password
+   * is exactly what that status describes. What stops such a session doing
+   * anything is `mustChangePassword` and the middleware that reads it, not this
+   * check. INACTIVE and SUSPENDED are refused here as before.
+   */
+  if (user.status !== USER_STATUS.ACTIVE && user.status !== USER_STATUS.PENDING_INVITE) {
     throw new AppError(ERROR_CODES.ACCOUNT_INACTIVE, 'This account is not active.');
   }
 
@@ -244,7 +256,20 @@ async function finishLogin(user, req, { deviceId } = {}) {
 
   await User.updateOne(
     { _id: user._id },
-    { $set: { lastLoginAt: new Date(), lastLoginIp: req?.ip } },
+    {
+      $set: {
+        lastLoginAt: new Date(),
+        lastLoginIp: req?.ip,
+        /*
+         * A Google account created by an administrator has no temporary
+         * password to replace, so it is never gated — but it should stop
+         * reading "Invited" once somebody has actually used it.
+         */
+        ...(user.status === USER_STATUS.PENDING_INVITE && !user.mustChangePassword
+          ? { status: USER_STATUS.ACTIVE }
+          : {}),
+      },
+    },
   );
 
   const tokens = await issueSession(user, req, { deviceId });
@@ -344,7 +369,13 @@ export async function loginWithGoogle({ credential, schoolSlug, deviceId }, req)
   }
 
   await assertNotLocked(email, user, req);
-  if (user.status !== USER_STATUS.ACTIVE) {
+  /*
+   * PENDING_INVITE is allowed through: a first sign-in on a temporary password
+   * is exactly what that status describes. What stops such a session doing
+   * anything is `mustChangePassword` and the middleware that reads it, not this
+   * check. INACTIVE and SUSPENDED are refused here as before.
+   */
+  if (user.status !== USER_STATUS.ACTIVE && user.status !== USER_STATUS.PENDING_INVITE) {
     throw new AppError(ERROR_CODES.ACCOUNT_INACTIVE, 'This account is not active.');
   }
 
@@ -399,8 +430,14 @@ export async function refresh({ refreshToken, deviceId }, req) {
     throw new AppError(ERROR_CODES.SESSION_REVOKED, 'Your session has ended. Please sign in again.');
   }
 
+  /*
+   * PENDING_INVITE must pass, like `login` and `authenticate`. An account part
+   * way through its forced password change is a live session, and refusing it
+   * here revoked the whole token family — so reloading the page on the
+   * change-password screen signed the user out for good.
+   */
   const user = await User.findById(session.userId);
-  if (!user || user.status !== USER_STATUS.ACTIVE) {
+  if (!user || (user.status !== USER_STATUS.ACTIVE && user.status !== USER_STATUS.PENDING_INVITE)) {
     await revokeFamily(session.familyId, 'ADMIN_REVOKED');
     throw new AppError(ERROR_CODES.ACCOUNT_INACTIVE, 'This account is not active.');
   }
@@ -519,7 +556,16 @@ export async function changePassword({ userId, currentPassword, newPassword }, r
 
   await User.updateOne(
     { _id: user._id },
-    { $set: { passwordHash: await hashPassword(newPassword), tokensValidFrom: new Date() } },
+    {
+      $set: {
+        passwordHash: await hashPassword(newPassword),
+        tokensValidFrom: new Date(),
+        // The only place either of these is cleared. An account that has chosen
+        // its own password is no longer pending and no longer gated.
+        mustChangePassword: false,
+        status: USER_STATUS.ACTIVE,
+      },
+    },
   );
 
   await Session.updateMany(

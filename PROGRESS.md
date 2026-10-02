@@ -7,7 +7,7 @@ boundary. See `CLAUDE.md` for the coding contract and `docs/` for domain detail.
 tracking (context-pack Phases 1–4), complete and verified in a browser.
 Deferred work is listed at the bottom.
 
-**281 tests** — 259 backend, 22 frontend — plus five Playwright drivers that
+**314 tests** — 292 backend, 22 frontend — plus six Playwright drivers that
 walk the live application in a real browser. `npm run verify` for the suites;
 `npm run drive*` for the drivers, which need the stack up and seeded.
 
@@ -21,6 +21,7 @@ walk the live application in a real browser. `npm run verify` for the suites;
 | M5 — Realtime GPS & live tracking | ✅ Done |
 | M6 — Seed, verify & document | ✅ Done |
 | M7 — Trips, people & platform screens | ✅ Done |
+| M8 — Onboarding: schools and accounts | ✅ Done |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done
 
@@ -317,6 +318,67 @@ no longer has a "arriving in M‑something" page anywhere in it, and
 | Tenant screens hidden before a school is chosen | ✅ |
 | Operator loads `/buses` after choosing one | 8 buses |
 | Horizontal scroll at 390px | none |
+
+---
+
+## M8 — Onboarding: schools and accounts
+
+A gap, not a deferral. There was no HTTP route to create a school or **any** user
+account — `createUser` existed in `authService` with a comment saying it was for
+"the seeder and admin user management", and only the seeder ever called it. On a
+fresh deployment a system admin could sign in, see an empty platform, and do
+nothing; `npm run seed` was the only way to populate the product.
+
+The permission model already described the right division and needed no change:
+SYSTEM_ADMIN holds `school.create`, SCHOOL_ADMIN holds `user.create` and
+`parent.create`, matching `PRODUCT.md`. A system admin picks up parent creation
+inside any tenant through the school switcher.
+
+- [x] `POST /platform/schools` — creates the tenant **and its first
+      administrator** in one transaction. A school nobody can sign in to is not a
+      usable tenant, and a second step is one that gets forgotten
+- [x] `PATCH /platform/schools/:id` — profile, settings and features, merged
+      rather than replaced; status stays on its own permission
+- [x] `/users` — list, create, update, deactivate, reset password
+- [x] Server-generated temporary passwords, returned once and never retrievable
+- [x] `mustChangePassword` + `requirePasswordChange`, mounted once in `app.js`
+- [x] `ESCALATING_PERMISSIONS` and the guard that reads it
+- [x] UI: "Add school" with its first admin, a creatable Parents tab with a
+      child picker, "Create login" on any staff row, and the one-time password
+      dialog all three share
+- [x] `ChangePasswordRequired` — rendered instead of the app, not redirected to
+- [x] 34 new backend tests, a sixth browser driver
+- [x] Docs: `API.md`, `RBAC.md`, `SECURITY.md`
+
+### Why the password is generated, not typed
+An administrator who types a parent's password picks a weak one and then knows
+it — which, for a parent account, means knowing how to watch somebody's child.
+The server generates 14 characters, returns them once, and the account can do
+nothing at all until the person it belongs to has replaced them.
+
+### Bugs caught
+| Issue | Why it mattered |
+|---|---|
+| `refresh` refused `PENDING_INVITE` **and revoked the whole token family** | Reloading the page on the change-password screen signed the new user out permanently. It is the most likely thing a new user does, and the browser driver is what found it — the backend tests all held one session in memory and never reloaded. |
+| Changing the password signed the user straight out with no explanation | Correct behaviour (a password change ends every session, as on the profile screen) meeting a screen that assumed otherwise. The screen now says so and asks them to sign in with what they just chose, rather than the rule being bent for one case. |
+| The first escalation guard compared whole permission sets | A SCHOOL_ADMIN could not create a PARENT, because a PARENT holds `child.view` and they do not. Roles are not a hierarchy; the guard now compares an explicit `ESCALATING_PERMISSIONS` set. |
+| The driver's first "API refuses a gated session" check passed for the wrong reason | It fetched from the page, which carries only the cookie, so it earned a plain 401 and would have passed with the gate removed entirely. It now signs in from Node and asserts on `PASSWORD_CHANGE_REQUIRED` specifically. |
+
+### Verified in a browser
+`npm run drive:onboarding` — creates a real school, administrator and parent:
+
+| Check | Result |
+|---|---|
+| Short name suggested from the school name | ✅ |
+| School created, temporary password shown once | 14 characters |
+| New administrator lands on the password gate | ✅ |
+| A gated token reaching `/buses` | 403 `PASSWORD_CHANGE_REQUIRED` |
+| Reloading on `/buses` while gated | still gated, session intact |
+| The temporary password after the change | refused |
+| Signing in with the chosen password | reaches the portal |
+| Parent created by that administrator | listed, flagged "No children linked" |
+| Parent signs in, clears the gate, reads their children | HTTP 200 |
+| The seeded school's children in that payload | none |
 
 ---
 

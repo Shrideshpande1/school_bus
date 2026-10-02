@@ -96,12 +96,65 @@ Never expose stack traces to normal clients.
 | GET/POST/PATCH | `/teachers`, `/teachers/:id` | `teacher.*` |
 | GET/POST/PATCH | `/classes`, `/classes/:id` | `class.*` |
 | GET | `/parents` | `parent.view` |
+| GET | `/users`, `/users/:id` | `user.view` |
+| POST | `/users` | `user.create` |
+| PATCH | `/users/:id` | `user.update` |
+| POST | `/users/:id/deactivate` | `user.deactivate` |
+| POST | `/users/:id/reset-password` | `user.update` |
 
-`/parents` is read-only. Parent accounts are created through the auth surface and
-the link to a child is made on the student record, so there is one path to a
-relationship that decides who may watch a child's bus. Each row carries the
-children's names so an unlinked parent — who receives no boarding notification
-at all — is visible rather than discovered by a complaint.
+`/users` is the accounts that can **sign in**, as opposed to the staff *records*
+under `/drivers`, `/caretakers` and `/teachers`. A driver has both: a `Driver`
+document holding their licence, and optionally a `User` that opens the crew app.
+Most schools have people on the roster who never touch the product.
+
+`/parents` is a read-only view of `/users` filtered to `PARENT`, with each one's
+children resolved. It exists for the unlinked parent — an account with no
+children receives no boarding notification at all and is otherwise discovered by
+a complaint.
+
+### Account creation rules
+
+These are enforced in `userService`, not in the router, and are the reason it is
+not a generated CRUD surface:
+
+- **No password field.** The server generates a 14-character temporary password
+  and returns it in the creation response **once**. It is hashed on arrival,
+  `redact()` covers the field name, and it is not retrievable afterwards —
+  `POST /users/:id/reset-password` issues a new one. An administrator who types
+  the password picks a weak one and then knows it, which for a parent account
+  means knowing how to watch somebody's child.
+- **No `SYSTEM_ADMIN`.** The role is not expressible in the schema, and the
+  service refuses it again.
+- **No escalation.** A caller cannot create an account carrying an
+  `ESCALATING_PERMISSIONS` entry they do not hold themselves. That set is
+  explicit rather than a whole-role subset check, because roles are not a
+  hierarchy: a `PARENT` holds `child.view` and a `DRIVER` holds
+  `tracking.publish`, neither of which a `SCHOOL_ADMIN` has, and a school admin
+  creating a driver is the ordinary case.
+- **Links are verified against the caller's school.** A parent's children and a
+  staff member's record must already be in it, or the request is a 404.
+- Deactivating an account, resetting its password, or changing its role **ends
+  every open session** for it. A removed staff member who can still read a
+  student manifest for fifteen minutes is fifteen minutes too long.
+
+### The forced password change
+
+An account created this way is `PENDING_INVITE` with `mustChangePassword: true`.
+It can sign in, and then nothing else: `requirePasswordChange` is mounted once in
+`app.js` — not per router — and answers `PASSWORD_CHANGE_REQUIRED` (403) to
+everything except `GET /auth/me`, `POST /auth/change-password`,
+`POST /auth/refresh` and the two logout routes.
+
+`mustChangePassword` is also on the user object in `/auth/login` and `/auth/me`,
+so the client can route straight to the change screen rather than discovering it
+by collecting a 403 on every request. That is a convenience; the middleware is
+the enforcement.
+
+`POST /auth/change-password` clears the flag, sets the status to `ACTIVE`, and —
+as it does for a voluntary change — ends every session. The user signs in again
+with the password they just chose. `PENDING_INVITE` is accepted by `login`,
+`authenticate` **and `refresh`**: refusing it in `refresh` revoked the whole token
+family, so reloading the page on the change screen signed the user out for good.
 
 ### Platform — M6
 
@@ -115,7 +168,9 @@ under the mount, including paths they do not define.
 | Method | Path | Permission |
 |---|---|---|
 | GET | `/platform/summary` | `platform.analytics.view` |
+| POST | `/platform/schools` | `school.create` |
 | GET | `/platform/schools` | `school.view` |
+| PATCH | `/platform/schools/:schoolId` | `school.update` |
 | GET | `/platform/schools/:schoolId` | `school.view` |
 | PATCH | `/platform/schools/:schoolId/status` | `school.suspend` |
 | GET | `/platform/error-logs` | `error_logs.view` |
@@ -133,6 +188,14 @@ Two rules worth stating because they are easy to lose:
   the school and in the audit trail, and cleared on reinstatement. Suspension
   stops a tenant — including its parents' live tracking — so the record of why
   has to be made at the moment it is done.
+- **`POST /platform/schools` creates the first administrator too**, in the same
+  transaction, and returns that account's temporary password once. A school with
+  nobody who can sign in is not a usable tenant, and a second step is one that
+  gets forgotten — in the window between them the only way in would be another
+  platform operator working inside somebody else's school.
+- **`PATCH /platform/schools/:schoolId` cannot change status.** It merges nested
+  `settings` and `features` rather than replacing them, so sending one setting
+  does not reset the other eleven to their defaults.
 
 `GET /platform/security-logs?excludeAuthorized=true` drops the records written by
 authorized platform access. An operator browsing a tenant writes one per request,

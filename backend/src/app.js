@@ -23,7 +23,7 @@ import { requestContext } from './middleware/requestContext.js';
 import { sanitize } from './middleware/sanitize.js';
 import { apiLimiter } from './middleware/rateLimit.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
-import { optionalAuthenticate } from './middleware/authenticate.js';
+import { optionalAuthenticate, requirePasswordChange } from './middleware/authenticate.js';
 import healthRoutes from './routes/health.routes.js';
 import v1Routes from './routes/v1/index.js';
 
@@ -88,8 +88,19 @@ export function createApp() {
   /**
    * `optionalAuthenticate` runs before the limiter purely so the limiter can key
    * on a user id when one is available. It never rejects a request on its own.
+   *
+   * `requirePasswordChange` sits here, once, rather than on each router: an
+   * account still on the password its administrator typed must reach nothing but
+   * the change itself, and a per-router check is one somebody eventually forgets
+   * to add. It is a no-op for everyone else.
    */
-  app.use(env.API_PREFIX, optionalAuthenticate, apiLimiter, v1Routes);
+  app.use(
+    env.API_PREFIX,
+    optionalAuthenticate,
+    requirePasswordChange,
+    apiLimiter,
+    v1Routes,
+  );
 
   app.use(notFoundHandler);
   app.use(errorHandler);

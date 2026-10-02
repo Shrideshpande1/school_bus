@@ -1,6 +1,6 @@
 # Testing Strategy
 
-281 tests as of M7: 259 backend, 22 frontend, plus five browser drivers.
+314 tests as of M8: 292 backend, 22 frontend, plus six browser drivers.
 
 ```bash
 npm run verify              # constants, lint, both suites
@@ -11,7 +11,10 @@ npm run drive:admin         # trips, people and the platform plane
 npm run drive:crew          # crew flow with a real offline leg
 npm run drive:tracking      # live tracking and parent isolation
 npm run drive:notifications # fan-out and per-recipient isolation
+npm run drive:onboarding    # a real school, administrator and parent, created
 ```
+
+`drive:onboarding` writes real records. Run it against a development database.
 
 Tests run against the Docker MongoDB using a `school_bus_test` database
 (ADR-016), so transactions behave exactly as they will in production. The stack
@@ -29,7 +32,8 @@ must be up: `docker compose up -d`.
 | Notifications, fan-out, recipients | `tests/integration/notifications.test.js` | 19 |
 | Emergencies, acknowledgement, retention | `tests/integration/emergencies.test.js` | 21 |
 | Parent directory, child links | `tests/integration/people.test.js` | 7 |
-| Platform plane, logs, suspension | `tests/integration/platform.test.js` | 28 |
+| Platform plane, schools, logs | `tests/integration/platform.test.js` | 36 |
+| Accounts, escalation, forced password change | `tests/integration/users.test.js` | 25 |
 | Redaction | `tests/unit/redaction.test.js` | 12 |
 | API client, refresh, error shape | `frontend/tests/apiClient.test.js` | 15 |
 | Tab strip keyboard contract | `frontend/tests/tabs.test.jsx` | 7 |
@@ -57,6 +61,11 @@ coverage demanded them.
 - A stack trace appears only on `/platform/error-logs/:errorId`, never in the list.
 - The parent directory never carries another school's children, and never a
   password hash.
+- No tenant-scoped route can create a `SYSTEM_ADMIN`, and no caller can create a
+  role carrying an administrative permission they lack themselves.
+- An account on an administrator-issued password is refused every route but the
+  handful it needs to change that password — and the temporary password reaches
+  no audit, security or error log.
 
 ## Why there is a browser layer
 

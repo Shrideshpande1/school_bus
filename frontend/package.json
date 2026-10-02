@@ -19,7 +19,8 @@
     "drive:crew": "node scripts/drive-crew.mjs",
     "drive:tracking": "node scripts/drive-tracking.mjs",
     "drive:notifications": "node scripts/drive-notifications.mjs",
-    "drive:admin": "node scripts/drive-admin-screens.mjs"
+    "drive:admin": "node scripts/drive-admin-screens.mjs",
+    "drive:onboarding": "node scripts/drive-onboarding.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

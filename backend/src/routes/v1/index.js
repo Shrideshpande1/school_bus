@@ -9,6 +9,7 @@ import authRoutes from './auth.routes.js';
 import fleetRoutes from './fleet.routes.js';
 import transportRoutes from './transport.routes.js';
 import peopleRoutes from './people.routes.js';
+import userRoutes from './users.routes.js';
 import tripRoutes from './trips.routes.js';
 import trackingRoutes from './tracking.routes.js';
 import notificationRoutes from './notifications.routes.js';
@@ -54,6 +55,7 @@ router.use('/platform', platformRoutes);
 router.use(fleetRoutes); //     /contractors /buses /devices
 router.use(transportRoutes); // /routes /stops /transport-assignments
 router.use(peopleRoutes); //    /students /drivers /caretakers /teachers /classes
+router.use(userRoutes); //      /users — the accounts that can sign in
 router.use(tripRoutes); //      /trips + attendance
 router.use(trackingRoutes); //  /tracking
 router.use(notificationRoutes); // /notifications
@@ -61,7 +63,6 @@ router.use(emergencyRoutes); //   /emergencies
 router.use(dashboardRoutes); //   /dashboard
 
 // Mounted in later milestones:
-//   /incidents /announcements /complaints
-//   /users /subscriptions
+//   /incidents /announcements /complaints /subscriptions
 
 export default router;

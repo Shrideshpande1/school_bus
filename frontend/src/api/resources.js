@@ -76,11 +76,23 @@ export const teachers = collection('/teachers');
 export const classes = collection('/classes');
 
 /**
- * The parent directory. Read-only: parent accounts are created through the auth
- * surface, and the link to a child is made from the student record.
+ * The parent directory — a read-only view of `users` filtered to PARENT, with
+ * each one's children resolved. Accounts themselves are created through
+ * `users` below.
  */
 export const parents = {
   list: (query) => api.get('/parents', { params: params(query) }).then(unwrapWithMeta),
+};
+
+/**
+ * The accounts that can sign in, as opposed to the staff *records* in
+ * `drivers`/`caretakers`/`teachers`. `create` and `resetPassword` return a
+ * temporary password exactly once — it is not retrievable afterwards.
+ */
+export const users = {
+  ...collection('/users'),
+  deactivate: (id, reason) => api.post(`/users/${id}/deactivate`, { reason }).then(unwrap),
+  resetPassword: (id) => api.post(`/users/${id}/reset-password`, {}).then(unwrap),
 };
 
 /**
@@ -90,6 +102,9 @@ export const parents = {
 export const platform = {
   summary: () => api.get('/platform/summary').then(unwrap),
   schools: (query) => api.get('/platform/schools', { params: params(query) }).then(unwrapWithMeta),
+  /** Creates the tenant and its first administrator together. */
+  createSchool: (body) => api.post('/platform/schools', body).then(unwrap),
+  updateSchool: (id, body) => api.patch(`/platform/schools/${id}`, body).then(unwrap),
   school: (id) => api.get(`/platform/schools/${id}`).then(unwrap),
   setSchoolStatus: (id, body) => api.patch(`/platform/schools/${id}/status`, body).then(unwrap),
   errors: (query) => api.get('/platform/error-logs', { params: params(query) }).then(unwrapWithMeta),
@@ -118,6 +133,7 @@ export default {
   teachers,
   classes,
   parents,
+  users,
   platform,
   family,
 };

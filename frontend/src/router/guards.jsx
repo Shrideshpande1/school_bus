@@ -9,6 +9,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth, usePermission } from '../hooks/useAuth.js';
 import { LoadingState } from '../components/ui/index.js';
 import { homePathForRole } from './homePath.js';
+import { ChangePasswordRequired } from '../modules/auth/ChangePasswordRequired.jsx';
 
 /**
  * Requires a session.
@@ -18,7 +19,7 @@ import { homePathForRole } from './homePath.js';
  * login screen before the refresh cookie had a chance to restore the session.
  */
 export function RequireAuth() {
-  const { isAuthenticated, isResolvingSession } = useAuth();
+  const { isAuthenticated, isResolvingSession, user } = useAuth();
   const location = useLocation();
 
   if (isResolvingSession) {
@@ -29,6 +30,15 @@ export function RequireAuth() {
     // `from` lets the login screen return the user to where they were headed.
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
+
+  /*
+   * An account still on its administrator-issued password gets this instead of
+   * the application, whatever it asked for. Rendered rather than redirected, so
+   * there is no route to bookmark around it — and the server refuses every
+   * other endpoint for such a session anyway, so a user who got past this would
+   * only meet a wall of 403s.
+   */
+  if (user?.mustChangePassword) return <ChangePasswordRequired />;
 
   return <Outlet />;
 }

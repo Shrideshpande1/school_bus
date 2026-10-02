@@ -114,6 +114,7 @@ npm run drive:admin         # trips, people and the platform plane
 npm run drive:crew          # the crew flow, including a real offline leg
 npm run drive:tracking      # live tracking, and parent data isolation
 npm run drive:notifications # fan-out, and per-recipient isolation
+npm run drive:onboarding    # creates a real school, administrator and parent
 ```
 
 The `drive:*` scripts launch Chromium against the running app. They exist

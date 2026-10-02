@@ -177,3 +177,20 @@ permission, so revoking a capability from one person cannot be undone elsewhere.
   failure as `RELATIONSHIP_DENIED`.
 - Error messages never name the missing permission: that is itself a hint.
 - `SYSTEM_ADMIN` access is permitted but never silent.
+
+## Escalation
+
+`user.create` without a guard is every permission in the product: create a
+SCHOOL_ADMIN, sign in as them, do anything. `constants/permissions.js` therefore
+exports `ESCALATING_PERMISSIONS` — the ones that confer power over accounts,
+tenants or the platform — and `userService.assertCanGrantRole` refuses to create
+a role carrying any of them the caller does not hold.
+
+It has to be that explicit set rather than a subset comparison across whole
+roles, because **roles are not a hierarchy**. A PARENT holds `child.view`, a
+DRIVER holds `tracking.publish`, a CARETAKER holds `manifest.view` — a
+SCHOOL_ADMIN has none of those and should not, yet creating all three is the
+ordinary case. Comparing full permission sets would refuse it.
+
+`SYSTEM_ADMIN` is not creatable through any tenant-scoped route at all: the role
+is absent from the request schema and the service refuses it again.

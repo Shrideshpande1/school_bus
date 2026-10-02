@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { differenceInCalendarDays, format } from 'date-fns';
-import { Pencil, Plus } from 'lucide-react';
+import { KeyRound, Pencil, Plus, UserPlus } from 'lucide-react';
 
 import {
   drivers as driversApi,
@@ -8,6 +8,7 @@ import {
   teachers as teachersApi,
   classes as classesApi,
   parents as parentsApi,
+  users as usersApi,
 } from '../../api/resources.js';
 import { useList, useDebounced } from '../../hooks/useResource.js';
 import { usePermission } from '../../hooks/useAuth.js';
@@ -22,9 +23,12 @@ import {
   RowActions,
   StatusBadge,
   Tabs,
+  ConfirmDialog,
 } from '../../components/ui/index.js';
 import { StaffFormModal } from './StaffFormModal.jsx';
 import { ClassFormModal } from './ClassFormModal.jsx';
+import { AccountFormModal } from '../accounts/AccountFormModal.jsx';
+import { TemporaryPasswordDialog } from '../accounts/TemporaryPasswordDialog.jsx';
 
 /**
  * The people directory.
@@ -210,6 +214,7 @@ function StaffTab({
   title,
   columns,
   permissions,
+  loginRole,
   searchPlaceholder,
   emptyTitle,
   emptyDescription,
@@ -218,6 +223,9 @@ function StaffTab({
   const { can } = usePermission();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
+  /** The staff record we are minting a sign-in account for, if any. */
+  const [creatingLogin, setCreatingLogin] = useState(null);
+  const [issued, setIssued] = useState(null);
   const debouncedSearch = useDebounced(search);
 
   const fetcher = useCallback((query) => api.list({ ...query, q: debouncedSearch }), [api, debouncedSearch]);
@@ -256,9 +264,25 @@ function StaffTab({
       header: '',
       align: 'right',
       hideOnMobile: true,
-      render: (person) =>
-        can(permissions.update) && (
-          <RowActions>
+      render: (person) => (
+        <RowActions>
+          {/*
+            A staff record and a sign-in account are separate things: most
+            schools have people on the roster who never open the app. This is
+            how the ones who need it get in.
+          */}
+          {loginRole && can(P.USER_CREATE) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={UserPlus}
+              aria-label={`Create a login for ${fullName(person)}`}
+              onClick={() => setCreatingLogin(person)}
+            >
+              Login
+            </Button>
+          )}
+          {can(permissions.update) && (
             <Button
               variant="ghost"
               size="sm"
@@ -268,8 +292,9 @@ function StaffTab({
             >
               Edit
             </Button>
-          </RowActions>
-        ),
+          )}
+        </RowActions>
+      ),
     },
   ];
 
@@ -305,6 +330,29 @@ function StaffTab({
             setEditing(null);
             reload();
           }}
+        />
+      )}
+
+      {creatingLogin && (
+        <AccountFormModal
+          lockedRole={loginRole}
+          staffId={creatingLogin._id}
+          staffName={fullName(creatingLogin)}
+          onClose={() => setCreatingLogin(null)}
+          onCreated={(data) => {
+            setCreatingLogin(null);
+            setIssued(data);
+          }}
+        />
+      )}
+
+      {issued && (
+        <TemporaryPasswordDialog
+          title="Account created"
+          name={`${issued.user.firstName} ${issued.user.lastName ?? ''}`.trim()}
+          email={issued.user.email}
+          password={issued.temporaryPassword}
+          onClose={() => setIssued(null)}
         />
       )}
     </div>
@@ -428,22 +476,42 @@ function ClassesTab() {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Read-only on purpose.
+ * Parent accounts, and the children each one may watch.
  *
- * Parent accounts are created through the auth surface, and the link to a child
- * is made on the student record — doing it from both ends would give two paths
- * to a relationship that decides who may watch a child's bus.
- *
- * What this screen is for is the unlinked parent. An account with no children
- * receives no boarding notification and sees nothing when they sign in, and
- * without a list like this the school finds out when the parent complains.
+ * The unlinked parent is what this screen is really for. An account with no
+ * children sees nothing when they sign in and receives no boarding
+ * notification at all, and without a list like this the school finds out when
+ * the parent rings to complain — so "No children linked" is called out in
+ * amber rather than left as an empty cell.
  */
 function ParentsTab() {
+  const { can } = usePermission();
   const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState(null);
+  const [issued, setIssued] = useState(null);
+  const [resetting, setResetting] = useState(null);
   const debouncedSearch = useDebounced(search);
 
   const fetcher = useCallback((query) => parentsApi.list({ ...query, q: debouncedSearch }), [debouncedSearch]);
   const { items, meta, loading, error, isEmpty, setPage, reload } = useList(fetcher);
+
+  const addButton = can(P.USER_CREATE) && (
+    <Button icon={Plus} onClick={() => setEditing({})}>
+      Add parent
+    </Button>
+  );
+
+  /**
+   * With email delivery deferred there is no self-service reset, so this is how
+   * a parent who has forgotten their password gets back in. It ends every open
+   * session, so it is confirmed rather than a one-click row action.
+   */
+  const resetPassword = async (parent) => {
+    const data = await usersApi.resetPassword(parent._id);
+    setResetting(null);
+    setIssued(data);
+    reload();
+  };
 
   const columns = [
     {
@@ -491,24 +559,99 @@ function ParentsTab() {
       header: 'Status',
       render: (p) => <StatusBadge status={p.status ?? 'ACTIVE'} />,
     },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      hideOnMobile: true,
+      render: (parent) =>
+        can(P.USER_UPDATE) && (
+          <RowActions>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={KeyRound}
+              aria-label={`Reset the password for ${fullName(parent)}`}
+              onClick={() => setResetting(parent)}
+            >
+              Reset
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={Pencil}
+              aria-label={`Edit ${fullName(parent)}`}
+              onClick={() => setEditing(parent)}
+            >
+              Edit
+            </Button>
+          </RowActions>
+        ),
+    },
   ];
 
   return (
-    <DataTable
-      columns={columns}
-      items={items}
-      meta={meta}
-      loading={loading}
-      error={error}
-      isEmpty={isEmpty}
-      onPage={setPage}
-      onRetry={reload}
-      onSearch={setSearch}
-      searchValue={search}
-      searchPlaceholder="Search parents"
-      emptyTitle="No parent accounts yet"
-      emptyDescription="Parents appear here once their accounts are created. Link each one to their children from the student record."
-    />
+    <div className="space-y-4">
+      <div className="flex justify-end">{addButton}</div>
+
+      <DataTable
+        columns={columns}
+        items={items}
+        meta={meta}
+        loading={loading}
+        error={error}
+        isEmpty={isEmpty}
+        onPage={setPage}
+        onRetry={reload}
+        onSearch={setSearch}
+        searchValue={search}
+        searchPlaceholder="Search parents"
+        emptyTitle="No parent accounts yet"
+        emptyDescription="Create an account for each family, and link it to their children — that link is what lets them watch the right bus."
+        emptyAction={addButton}
+      />
+
+      {editing && (
+        <AccountFormModal
+          lockedRole="PARENT"
+          account={editing._id ? editing : null}
+          onClose={() => setEditing(null)}
+          onCreated={(data) => {
+            setEditing(null);
+            setIssued(data);
+            reload();
+          }}
+          onSaved={() => {
+            setEditing(null);
+            reload();
+          }}
+        />
+      )}
+
+      {resetting && (
+        <ConfirmDialog
+          open
+          title={`Reset the password for ${fullName(resetting)}?`}
+          confirmLabel="Reset password"
+          variant="danger"
+          onClose={() => setResetting(null)}
+          onConfirm={() => resetPassword(resetting)}
+        >
+          They will be signed out everywhere and will need the new temporary password to get back
+          in. You will see it once.
+        </ConfirmDialog>
+      )}
+
+      {issued && (
+        <TemporaryPasswordDialog
+          title={issued.user.status === 'PENDING_INVITE' ? 'Password reset' : 'Account created'}
+          name={`${issued.user.firstName} ${issued.user.lastName ?? ''}`.trim()}
+          email={issued.user.email}
+          password={issued.temporaryPassword}
+          onClose={() => setIssued(null)}
+        />
+      )}
+    </div>
   );
 }
 

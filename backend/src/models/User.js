@@ -78,6 +78,22 @@ const userSchema = new Schema(
     },
 
     /**
+     * Set when an administrator created this account with a temporary password.
+     *
+     * This is the single gate, not `status` — two sources of truth for "may this
+     * person act yet" is how one of them ends up stale. `status` is display:
+     * PENDING_INVITE means nobody has signed in yet. The middleware that blocks
+     * every route but the password change reads only this flag, and
+     * `changePassword` is the only thing that clears it.
+     *
+     * Email delivery is deferred (CLAUDE.md), so the temporary password is shown
+     * to the administrator once and passed on out of band. That makes the forced
+     * change the thing standing between a password an admin typed and an account
+     * that can watch a child's bus.
+     */
+    mustChangePassword: { type: Boolean, default: false },
+
+    /**
      * Relationship links. Which one is populated depends on the role, and each
      * is what narrows access beyond the role itself (docs/RBAC.md).
      */

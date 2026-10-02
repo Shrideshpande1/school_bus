@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useState } from 'react';
 import { format, formatDistanceToNow } from 'date-fns';
-import { AlertTriangle, Bus as BusIcon, Building2, ShieldAlert, Users } from 'lucide-react';
+import { AlertTriangle, Bus as BusIcon, Building2, Pencil, Plus, ShieldAlert, Users } from 'lucide-react';
 
 import { platform as platformApi } from '../../api/resources.js';
 import { useList, useRecord, useMutation, useDebounced } from '../../hooks/useResource.js';
 import { usePermission } from '../../hooks/useAuth.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
+import { SchoolFormModal } from './SchoolFormModal.jsx';
+import { TemporaryPasswordDialog } from '../accounts/TemporaryPasswordDialog.jsx';
 import {
   Alert,
   Badge,
@@ -213,6 +215,8 @@ function SchoolsTab() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [changing, setChanging] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [issued, setIssued] = useState(null);
   const debouncedSearch = useDebounced(search);
 
   const fetcher = useCallback(
@@ -264,23 +268,44 @@ function SchoolsTab() {
       align: 'right',
       hideOnMobile: true,
       render: (s) =>
-        can(P.SCHOOL_SUSPEND) && (
+        (
           <RowActions>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`Change the status of ${s.name}`}
-              onClick={() => setChanging(s)}
-            >
-              Change status
-            </Button>
+            {can(P.SCHOOL_UPDATE) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={Pencil}
+                aria-label={`Edit ${s.name}`}
+                onClick={() => setEditing(s)}
+              >
+                Edit
+              </Button>
+            )}
+            {can(P.SCHOOL_SUSPEND) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Change the status of ${s.name}`}
+                onClick={() => setChanging(s)}
+              >
+                Status
+              </Button>
+            )}
           </RowActions>
         ),
     },
   ];
 
+  const addButton = can(P.SCHOOL_CREATE) && (
+    <Button icon={Plus} onClick={() => setEditing({})}>
+      Add school
+    </Button>
+  );
+
   return (
     <div className="space-y-4">
+      <div className="flex justify-end">{addButton}</div>
+
       <DataTable
         columns={columns}
         items={items}
@@ -295,6 +320,7 @@ function SchoolsTab() {
         searchPlaceholder="Search schools"
         emptyTitle="No schools match"
         emptyDescription="Every tenant on this installation is listed here."
+        emptyAction={addButton}
         toolbar={
           <Select
             aria-label="Filter by status"
@@ -319,6 +345,32 @@ function SchoolsTab() {
             setChanging(null);
             reload();
           }}
+        />
+      )}
+
+      {editing && (
+        <SchoolFormModal
+          school={editing._id ? editing : null}
+          onClose={() => setEditing(null)}
+          onCreated={(data) => {
+            setEditing(null);
+            setIssued(data);
+            reload();
+          }}
+          onSaved={() => {
+            setEditing(null);
+            reload();
+          }}
+        />
+      )}
+
+      {issued && (
+        <TemporaryPasswordDialog
+          title={`${issued.school.name} created`}
+          name={issued.administrator.fullName}
+          email={issued.administrator.email}
+          password={issued.temporaryPassword}
+          onClose={() => setIssued(null)}
         />
       )}
     </div>

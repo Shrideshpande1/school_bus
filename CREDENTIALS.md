@@ -180,3 +180,21 @@ and permission count each actually receives. It fails if any account is missing,
 if a password does not work, or if a role in the permission matrix has nobody
 able to sign in as it — which is how the missing contractor-admin account was
 found.
+
+---
+
+## Accounts created in the application
+
+Everything above is seeded, and seeded accounts are `ACTIVE` with a known
+password. Accounts created through the product behave differently, and should:
+
+- A system admin creates a school from **Platform → Schools → Add school**, which
+  creates its first administrator at the same time.
+- A school admin creates parents from **People → Parents → Add parent**, and crew
+  logins from the **Login** action on a driver, caretaker or teacher row.
+- Either way the server generates a 14-character temporary password and shows it
+  **once**. It is not stored in readable form and cannot be looked up again — if
+  you lose it before handing it over, use **Reset** to issue a new one.
+- The new account is `PENDING_INVITE` and can do nothing until the person signs
+  in and chooses their own password. Changing it signs them out, as it does
+  anywhere else in the product, and they sign back in with what they chose.

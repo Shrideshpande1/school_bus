@@ -105,6 +105,91 @@ describe('GET /platform/schools', () => {
   });
 });
 
+describe('POST /platform/schools', () => {
+  const newSchool = (overrides = {}) => ({
+    name: 'Gamma Model School',
+    slug: 'gamma-school',
+    admin: { email: 'head@gamma.test', firstName: 'Meera', lastName: 'Joshi' },
+    ...overrides,
+  });
+
+  it('creates the tenant and the account that will run it', async () => {
+    const res = await ops.post('/platform/schools').send(newSchool());
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.school.name).toBe('Gamma Model School');
+    expect(res.body.data.administrator.email).toBe('head@gamma.test');
+    expect(res.body.data.temporaryPassword).toHaveLength(14);
+
+    // And that account can actually sign in, which is the whole point.
+    const signedIn = await login('head@gamma.test', res.body.data.temporaryPassword);
+    expect(signedIn.res.status).toBe(200);
+    expect(signedIn.user.role).toBe('SCHOOL_ADMIN');
+    expect(signedIn.user.mustChangePassword).toBe(true);
+  });
+
+  it('starts a new school on trial', async () => {
+    const res = await ops.post('/platform/schools').send(newSchool());
+    expect(res.body.data.school.status).toBe(SCHOOL_STATUS.TRIAL);
+  });
+
+  it('refuses a duplicate slug', async () => {
+    await ops.post('/platform/schools').send(newSchool());
+    const again = await ops.post('/platform/schools').send(newSchool({ name: 'Another' }));
+
+    expect(again.status).toBe(409);
+  });
+
+  it('refuses a school administrator creating a school', async () => {
+    const res = await admin.post('/platform/schools').send(newSchool());
+    expect(res.status).toBe(403);
+  });
+
+  it('records the creation without the password', async () => {
+    const res = await ops.post('/platform/schools').send(newSchool());
+
+    const entries = await waitForLogs(models.AuditLog, { action: AUDIT_ACTION.SCHOOL_CREATED });
+    expect(entries).toHaveLength(1);
+    expect(JSON.stringify(entries)).not.toContain(res.body.data.temporaryPassword);
+  });
+
+  it('leaves no school behind when the administrator email is invalid', async () => {
+    const before = await models.School.countDocuments({});
+
+    const res = await ops
+      .post('/platform/schools')
+      .send(newSchool({ admin: { email: 'not-an-email', firstName: 'X' } }));
+
+    expect(res.status).toBe(422);
+    expect(await models.School.countDocuments({})).toBe(before);
+  });
+});
+
+describe('PATCH /platform/schools/:schoolId', () => {
+  it('merges nested settings rather than replacing them', async () => {
+    const res = await ops
+      .patch(`/platform/schools/${fx.schoolA._id}`)
+      .send({ settings: { stopApproachMinutes: 12 } });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.settings.stopApproachMinutes).toBe(12);
+    // The eleven settings that were not sent must survive.
+    expect(res.body.data.settings.requireVehicleChecklist).toBe(true);
+    expect(res.body.data.settings.locationRetentionDays).toBe(30);
+  });
+
+  it('ignores a status sent through the profile endpoint', async () => {
+    const res = await ops
+      .patch(`/platform/schools/${fx.schoolA._id}`)
+      .send({ name: 'Alpha Renamed', status: SCHOOL_STATUS.SUSPENDED });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.name).toBe('Alpha Renamed');
+    // Suspension goes through its own permission and demands a reason.
+    expect(res.body.data.status).toBe(SCHOOL_STATUS.ACTIVE);
+  });
+});
+
 describe('PATCH /platform/schools/:id/status', () => {
   it('suspends a school with a reason and records it', async () => {
     const res = await ops

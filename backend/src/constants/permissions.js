@@ -122,4 +122,34 @@ export const PERMISSIONS = Object.freeze({
 
 export const PERMISSION_VALUES = Object.freeze(Object.values(PERMISSIONS));
 
+/**
+ * The permissions that confer power over accounts, tenants or the platform.
+ *
+ * Used by `userService` to decide whether creating an account would hand out
+ * more than the creator holds. It has to be an explicit set rather than a
+ * subset comparison across whole roles, because roles are not a hierarchy: a
+ * PARENT holds `child.view` and a DRIVER holds `tracking.publish`, neither of
+ * which a SCHOOL_ADMIN has or wants, and neither of which is escalation. What
+ * would be escalation is a narrower account minting one that can create further
+ * accounts, reach other tenants, or read the platform's logs.
+ */
+export const ESCALATING_PERMISSIONS = Object.freeze([
+  PERMISSIONS.CROSS_TENANT_ACCESS,
+  PERMISSIONS.PLATFORM_ANALYTICS_VIEW,
+  PERMISSIONS.SYSTEM_SETTINGS_MANAGE,
+  PERMISSIONS.ERROR_LOGS_VIEW,
+  PERMISSIONS.SECURITY_LOGS_VIEW,
+  PERMISSIONS.SCHOOL_CREATE,
+  PERMISSIONS.SCHOOL_UPDATE,
+  PERMISSIONS.SCHOOL_SUSPEND,
+  PERMISSIONS.USER_CREATE,
+  PERMISSIONS.USER_UPDATE,
+  PERMISSIONS.USER_DEACTIVATE,
+  PERMISSIONS.AUDIT_VIEW,
+  PERMISSIONS.SUBSCRIPTION_MANAGE,
+  // Overriding reconciliation is how a trip completes with a child unaccounted
+  // for. Handing that out is handing out the ability to close the gap quietly.
+  PERMISSIONS.TRIP_OVERRIDE_RECONCILIATION,
+]);
+
 export default PERMISSIONS;

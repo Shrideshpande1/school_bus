@@ -22,8 +22,13 @@ import { ErrorLog } from '../models/ErrorLog.js';
 import { SecurityLog } from '../models/SecurityLog.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { EmergencyEvent } from '../models/EmergencyEvent.js';
-import { notFound } from '../errors/AppError.js';
+import { notFound, conflict } from '../errors/AppError.js';
 import { recordAudit } from './auditService.js';
+import { diffFields } from './crudService.js';
+import { generateTemporaryPassword } from './userService.js';
+import { hashPassword } from '../utils/password.js';
+import { supportsTransactions } from '../config/db.js';
+import { ROLES } from '../constants/roles.js';
 import { parsePagination, parseSort } from '../utils/pagination.js';
 import { toServiceDate } from './tripService.js';
 import {
@@ -31,6 +36,8 @@ import {
   INCIDENT_STATUS,
   AUDIT_ACTION,
   TRIP_ACTIVE_STATUSES,
+  USER_STATUS,
+  AUTH_PROVIDER,
 } from '../constants/domain.js';
 import { ERROR_SEVERITY } from '../constants/errorCodes.js';
 
@@ -185,6 +192,122 @@ export async function listSchools(query = {}) {
   ]);
 
   return { items: rows, total, page, limit };
+}
+
+/**
+ * Create a tenant, together with the account that will run it.
+ *
+ * The two are made in one call on purpose. A school with no administrator is a
+ * tenant nobody can sign in to, so it would need a second, easily-forgotten step
+ * before it was usable at all — and in the window between them the only way in
+ * would be another platform operator.
+ *
+ * Both writes go through a transaction where the deployment supports one: a
+ * school whose admin failed to create is worse than no school, because the slug
+ * is taken and the next attempt collides.
+ *
+ * Returns the first administrator's temporary password exactly once.
+ */
+export async function createSchool(data, { req } = {}) {
+  const slug = String(data.slug).toLowerCase();
+
+  const clash = await School.findOne({ slug }).select('_id').lean();
+  if (clash) throw conflict('A school with that short name already exists.');
+
+  const { admin, ...schoolFields } = data;
+  const temporaryPassword = generateTemporaryPassword();
+
+  const result = await withTransaction(async (session) => {
+    const [school] = await School.create(
+      [{ ...schoolFields, slug, status: schoolFields.status ?? SCHOOL_STATUS.TRIAL }],
+      session ? { session } : {},
+    );
+
+    const [user] = await User.create(
+      [
+        {
+          schoolId: school._id,
+          role: ROLES.SCHOOL_ADMIN,
+          email: admin.email.toLowerCase(),
+          firstName: admin.firstName,
+          lastName: admin.lastName ?? '',
+          phone: admin.phone,
+          passwordHash: await hashPassword(temporaryPassword),
+          authProviders: [AUTH_PROVIDER.LOCAL],
+          status: USER_STATUS.PENDING_INVITE,
+          mustChangePassword: true,
+        },
+      ],
+      session ? { session } : {},
+    );
+
+    return { school, user };
+  });
+
+  await recordAudit({
+    action: AUDIT_ACTION.SCHOOL_CREATED,
+    req,
+    schoolId: result.school._id,
+    target: {
+      type: 'School',
+      id: result.school._id,
+      publicId: result.school.publicId,
+      label: result.school.name,
+    },
+    // No password here, and no `changes` block that could carry one.
+    context: { administrator: result.user.email },
+  });
+
+  return {
+    school: result.school.toObject(),
+    administrator: {
+      id: result.user.publicId,
+      email: result.user.email,
+      fullName: result.user.fullName,
+    },
+    temporaryPassword,
+  };
+}
+
+/**
+ * Edit a school's profile, settings and feature flags.
+ *
+ * Status is deliberately not editable here — it goes through `setSchoolStatus`,
+ * which is a separate permission and demands a reason, so suspending a tenant
+ * cannot happen as a side effect of correcting its address.
+ */
+export async function updateSchool(schoolId, data, { req } = {}) {
+  if (!mongoose.isValidObjectId(schoolId)) throw notFound('School');
+
+  const before = await School.findById(schoolId).lean();
+  if (!before) throw notFound('School');
+
+  const { status: _ignored, slug: _immutable, ...patch } = data;
+
+  // Nested objects are merged rather than replaced, so sending one setting does
+  // not silently reset the other eleven to their defaults.
+  const flattened = {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)) {
+      for (const [inner, innerValue] of Object.entries(value)) {
+        if (innerValue !== undefined) flattened[`${key}.${inner}`] = innerValue;
+      }
+    } else if (value !== undefined) {
+      flattened[key] = value;
+    }
+  }
+
+  const school = await School.findByIdAndUpdate(schoolId, { $set: flattened }, { new: true }).lean();
+
+  await recordAudit({
+    action: AUDIT_ACTION.SCHOOL_UPDATED,
+    req,
+    schoolId: school._id,
+    target: { type: 'School', id: school._id, publicId: school.publicId, label: school.name },
+    changes: diffFields(before, school, Object.keys(patch)),
+  });
+
+  return school;
 }
 
 export async function getSchool(schoolId) {
@@ -368,9 +491,27 @@ export function listAuditEvents(query = {}) {
   });
 }
 
+/** Transaction when the deployment supports one; see routeService. */
+async function withTransaction(fn) {
+  if (!(await supportsTransactions())) return fn(null);
+
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      result = await fn(session);
+    });
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}
+
 export default {
   platformSummary,
   listSchools,
+  createSchool,
+  updateSchool,
   getSchool,
   setSchoolStatus,
   listErrors,

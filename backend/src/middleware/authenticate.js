@@ -45,6 +45,7 @@ const toPrincipal = (user, claims) => ({
   permissions: effectivePermissions(user),
   sessionId: claims.sess ?? null,
   status: user.status,
+  mustChangePassword: Boolean(user.mustChangePassword),
 });
 
 export const authenticate = asyncHandler(async (req, _res, next) => {
@@ -68,7 +69,12 @@ export const authenticate = asyncHandler(async (req, _res, next) => {
     throw new AppError(ERROR_CODES.TOKEN_INVALID, 'Invalid authentication token.');
   }
 
-  if (user.status !== USER_STATUS.ACTIVE) {
+  /*
+   * PENDING_INVITE is a live account that has not yet replaced the password its
+   * administrator typed. It authenticates; `requirePasswordChange` is what stops
+   * it reaching anything other than the change itself.
+   */
+  if (user.status !== USER_STATUS.ACTIVE && user.status !== USER_STATUS.PENDING_INVITE) {
     throw new AppError(ERROR_CODES.ACCOUNT_INACTIVE, 'This account is not active.');
   }
   if (user.isLocked) {
@@ -101,6 +107,41 @@ export const authenticate = asyncHandler(async (req, _res, next) => {
 
   next();
 });
+
+/**
+ * Blocks an account still on its administrator-issued password.
+ *
+ * Mounted once, immediately after `authenticate` in the app chain, so it
+ * protects every route rather than the ones somebody remembered. A handful of
+ * auth routes are exempt because without them the account could never recover:
+ * it has to be able to read who it is, change the password, and sign out.
+ *
+ * This is the enforcement; the `mustChangePassword` flag on the user object is
+ * only so the client can route straight to the screen instead of discovering it
+ * by collecting a 403 on everything.
+ */
+const PASSWORD_CHANGE_EXEMPT = new Set([
+  'GET:/auth/me',
+  'POST:/auth/change-password',
+  'POST:/auth/logout',
+  'POST:/auth/logout-all',
+  'POST:/auth/refresh',
+]);
+
+export const requirePasswordChange = (req, _res, next) => {
+  if (!req.user?.mustChangePassword) return next();
+
+  // Compare against the path within the API, not the full URL.
+  const path = req.path.replace(/\/+$/, '') || '/';
+  if (PASSWORD_CHANGE_EXEMPT.has(`${req.method}:${path}`)) return next();
+
+  return next(
+    new AppError(
+      ERROR_CODES.PASSWORD_CHANGE_REQUIRED,
+      'Choose a new password before continuing.',
+    ),
+  );
+};
 
 /**
  * Attaches the principal when a valid token is present, and continues
