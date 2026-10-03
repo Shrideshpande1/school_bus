@@ -40,3 +40,6 @@ docker/data/
 uploads/
 tmp/
 screenshots/
+
+# Vite writes these while the dev server reloads its config.
+vite.config.js.timestamp-*
