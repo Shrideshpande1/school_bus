@@ -301,8 +301,6 @@ function StaffTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">{addButton}</div>
-
       <DataTable
         columns={allColumns}
         items={items}
@@ -313,6 +311,7 @@ function StaffTab({
         onPage={setPage}
         sort={query.sort}
         onSort={(next) => setFilter({ sort: next })}
+        actions={addButton}
         onRefresh={reload}
         refreshing={loading}
         onRetry={reload}
@@ -444,8 +443,6 @@ function ClassesTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">{addButton}</div>
-
       <DataTable
         columns={columns}
         items={items}
@@ -456,6 +453,7 @@ function ClassesTab() {
         onPage={setPage}
         sort={query.sort}
         onSort={(next) => setFilter({ sort: next })}
+        actions={addButton}
         onRefresh={reload}
         refreshing={loading}
         onRetry={reload}
@@ -603,8 +601,6 @@ function ParentsTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">{addButton}</div>
-
       <DataTable
         columns={columns}
         items={items}
@@ -615,6 +611,7 @@ function ParentsTab() {
         onPage={setPage}
         sort={query.sort}
         onSort={(next) => setFilter({ sort: next })}
+        actions={addButton}
         onRefresh={reload}
         refreshing={loading}
         onRetry={reload}

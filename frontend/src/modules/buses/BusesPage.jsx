@@ -150,19 +150,16 @@ export function BusesPage() {
       ]
     : undefined;
 
+  /** The create action lives in the table's toolbar — it acts on the list. */
+  const addButton = can(P.BUS_CREATE) && (
+    <Button size="sm" icon={Plus} onClick={() => setEditing({})}>
+      Add bus
+    </Button>
+  );
+
   return (
     <div className="space-y-3">
-      <PageHeader
-        title="Buses"
-        description="School-owned and contracted vehicles"
-        action={
-          can(P.BUS_CREATE) && (
-            <Button icon={Plus} onClick={() => setEditing({})}>
-              Add bus
-            </Button>
-          )
-        }
-      />
+      <PageHeader title="Buses" description="School-owned and contracted vehicles" />
 
       <DataTable
         columns={columns}
@@ -175,6 +172,7 @@ export function BusesPage() {
         sort={query.sort}
         onSort={(next) => setFilter({ sort: next })}
         summary={summary}
+        actions={addButton}
         onRefresh={reload}
         refreshing={loading}
         onRetry={reload}

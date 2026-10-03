@@ -124,19 +124,16 @@ export function StudentsPage() {
     },
   ];
 
+  /** The create action lives in the table's toolbar — it acts on the list. */
+  const addButton = can(P.STUDENT_CREATE) && (
+    <Button size="sm" icon={Plus} onClick={() => setEditing({})}>
+      Add student
+    </Button>
+  );
+
   return (
-    <div className="space-y-4">
-      <PageHeader
-        title="Students"
-        description="Enrolment and transport assignment"
-        action={
-          can(P.STUDENT_CREATE) && (
-            <Button icon={Plus} onClick={() => setEditing({})}>
-              Add student
-            </Button>
-          )
-        }
-      />
+    <div className="space-y-3">
+      <PageHeader title="Students" description="Enrolment and transport assignment" />
 
       <DataTable
         columns={columns}
@@ -148,6 +145,7 @@ export function StudentsPage() {
         onPage={setPage}
         sort={query.sort}
         onSort={(next) => setFilter({ sort: next })}
+        actions={addButton}
         onRefresh={reload}
         refreshing={loading}
         onRetry={reload}

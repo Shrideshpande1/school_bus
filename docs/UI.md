@@ -85,7 +85,34 @@ unlock the page while another is open.
 
 ## Tables
 
-Beyond the look: a search box, **three-state sorting** (`name` → `-name` →
+**One container, four bands.** A list is one object, and its controls belong to
+it:
+
+```
+┌─────────────────────────────────────────────┐
+│ [search]              [Add] [refresh]       │  toolbar
+├─────────────────────────────────────────────┤
+│ ▣ Fleet 8 │ ✓ Available 8 │ ⚲ Seats 300     │  summary
+├─────────────────────────────────────────────┤
+│ BUS ⇅   REGISTRATION ⇅   ROUTE   STATUS     │  heading
+├─────────────────────────────────────────────┤
+│ BUS-001  MH-24-AB-1001   …       Available  │  rows
+│ BUS-002  MH-24-AB-1002   …       Available  │
+├─────────────────────────────────────────────┤
+│ Showing 8 of 8                     1/2 ‹ ›  │  footer
+└─────────────────────────────────────────────┘
+```
+
+A search box floating on the page background, a separate bordered strip of
+totals and then a third box of rows reads as three unrelated things that happen
+to be stacked. The create action goes in the toolbar rather than the page
+header, because it acts on the list.
+
+The summary band is one line per figure — icon, label, value, count — divided by
+vertical rules. It is not a filter; it is the shape of the data, the totals that
+answer "what is in here" before a single row is read.
+
+Beyond that: a search box, **three-state sorting** (`name` → `-name` →
 unsorted, which is what a third click should do), a refresh control, and
 `title` on every truncated cell so a clipped value is still reachable.
 

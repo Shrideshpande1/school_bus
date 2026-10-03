@@ -574,7 +574,11 @@ All four were the same shape: an API that worked with no screen in front of it.
 - [x] **`B-02` Route deviations** — the other half of `WORKFLOWS.md §4`. The model had
       no route at all since M5
 - [x] **`B-05` School settings** — `GET`/`PATCH /school`, tenant-scoped
-- [x] The **horizontal top nav** from the reference, table summary chips, "showing X of Y"
+- [x] The **horizontal top nav** from the reference
+- [x] **One container per table** — toolbar, summary, heading, rows, footer, as the
+      reference has it. The first pass stacked three separate boxes, which reads as three
+      unrelated things; a list is one object and its controls belong to it. The create
+      action moved into the toolbar for the same reason — it acts on the list
 - [x] 28 new backend tests
 
 ### The deviation split is the design

@@ -47,6 +47,13 @@ export function ContractorsPage() {
   const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
     useList(fetcher);
 
+  /** The create action lives in the table's toolbar — it acts on the list. */
+  const addButton = can(P.CONTRACTOR_CREATE) && (
+    <Button size="sm" icon={Plus} onClick={() => setEditing({})}>
+      Add contractor
+    </Button>
+  );
+
   const columns = [
     {
       key: 'name',
@@ -97,13 +104,6 @@ export function ContractorsPage() {
       <PageHeader
         title="Contractors"
         description="Transport vendors operating buses for this school"
-        action={
-          can(P.CONTRACTOR_CREATE) && (
-            <Button icon={Plus} onClick={() => setEditing({})}>
-              Add contractor
-            </Button>
-          )
-        }
       />
 
       <DataTable
@@ -116,6 +116,7 @@ export function ContractorsPage() {
         onPage={setPage}
         sort={query.sort}
         onSort={(next) => setFilter({ sort: next })}
+        actions={addButton}
         onRefresh={reload}
         refreshing={loading}
         onRetry={reload}
