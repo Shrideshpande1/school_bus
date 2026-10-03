@@ -21,42 +21,9 @@ B-02 through B-05 independently, and found nothing that is not recorded here.
 
 ## Open
 
-### B-02 · Medium · Route deviations cannot be seen or resolved
-**Roadmap:** SC-16, CA-07
-
-`RouteDeviationEvent` is an orphan: written by `geofenceService`, read only as a count by
-`dashboardService`, and **exposed by no route at all**. `route_deviation.view`,
-`.create` and `.resolve` are granted to four roles and enforced nowhere.
-
-So `docs/WORKFLOWS.md §4` stops after step 3. A caretaker cannot give a reason; an
-administrator cannot resolve one; the operations dashboard shows "2 buses off route with
-no reason given" and clicking through leads nowhere.
-
-*Expected:* deviations listable and resolvable, with the one-tap caretaker reasons that
-`DEVIATION_REASON` already defines.
-
-*Fix:* a `/route-deviations` router, a crew reason screen, and a Safety tab. **M9.**
-
----
 
 
 
-### B-05 · Medium · School settings and feature flags are unreachable
-**Roadmap:** SA-03, SC-13
-
-`School.settings` has six fields that change real behaviour —
-`requireVehicleChecklist`, `stopApproachMinutes`, `notifyParentsOnDeviation`,
-`reconciliationOverrideRequiresAdmin`, `locationRetentionDays`,
-`notifyOnStopApproach` — and `School.features` has six more. `PATCH
-/platform/schools/:schoolId` accepts both. **No UI exposes either**, and a school admin
-has no settings screen at all, despite holding `school.update`.
-
-Worse: **nothing in the backend ever reads `School.features`.** Six flags that do
-nothing.
-
-*Fix:* a school settings screen; `requireFeature()` enforcement. **M11.**
-
----
 
 ### B-07 · Medium · Error messages and stack traces skip redaction
 **Roadmap:** SA-07
@@ -170,6 +137,55 @@ Asia/Kolkata (UTC+5:30); it bites the first tenant that is not.
 ---
 
 ## Fixed
+
+### B-02 · Medium · Route deviations cannot be seen or resolved — *fixed*
+**Roadmap:** SC-16, CA-07
+
+`RouteDeviationEvent` is an orphan: written by `geofenceService`, read only as a count by
+`dashboardService`, and **exposed by no route at all**. `route_deviation.view`,
+`.create` and `.resolve` are granted to four roles and enforced nowhere.
+
+So `docs/WORKFLOWS.md §4` stops after step 3. A caretaker cannot give a reason; an
+administrator cannot resolve one; the operations dashboard shows "2 buses off route with
+no reason given" and clicking through leads nowhere.
+
+
+**Fixed in M9.4.** `RouteDeviationEvent` now has a router. The crew gives a one-tap
+reason from `DEVIATION_REASON` (defined in M5, used by nothing until now), which moves the
+event to AUTHORIZED — *explained*, not closed. An administrator then signs it off with a
+required note.
+
+The split is deliberate: `route_deviation.create` is the crew's, `route_deviation.resolve`
+is the office's, and the crew explicitly **cannot** resolve their own. A self-certifying
+record is the one thing a bus off route with children aboard must not produce. The reason
+is further restricted to the crew actually on that trip, resolved by `staffId` against the
+trip's driver and caretaker — the same check `trackingService` already makes. 14 tests.
+---
+
+### B-05 · Medium · School settings and feature flags are unreachable — *fixed*
+**Roadmap:** SA-03, SC-13
+
+`School.settings` has six fields that change real behaviour —
+`requireVehicleChecklist`, `stopApproachMinutes`, `notifyParentsOnDeviation`,
+`reconciliationOverrideRequiresAdmin`, `locationRetentionDays`,
+`notifyOnStopApproach` — and `School.features` has six more. `PATCH
+/platform/schools/:schoolId` accepts both. **No UI exposes either**, and a school admin
+has no settings screen at all, despite holding `school.update`.
+
+Worse: **nothing in the backend ever reads `School.features`.** Six flags that do
+nothing.
+
+
+**Fixed in M9.4.** `GET`/`PATCH /school` — tenant-scoped, taking no identifier, since
+`resolveTenant` supplies it. A `SettingsPage` where each field says what it *does*:
+"reconciliation override requires admin" is a field name, and the person changing it is
+deciding who may complete a trip with a child unaccounted for.
+
+`status` and `slug` are absent from the schema and the response, so a tenant cannot lift
+its own suspension by PATCHing itself. `features` is absent too — the flags are what a
+plan sells, and a school switching on `advancedReports` for itself would be helping itself
+to it. 10 tests, including both of those.
+---
 
 ### B-03 · Medium · A school admin cannot create a trip — *fixed*
 **Roadmap:** SC-11

@@ -183,6 +183,44 @@ with the password they just chose. `PENDING_INVITE` is accepted by `login`,
 `authenticate` **and `refresh`**: refusing it in `refresh` revoked the whole token
 family, so reloading the page on the change screen signed the user out for good.
 
+### Route deviations — M9.4
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/route-deviations` | `route_deviation.view` |
+| GET | `/route-deviations/:id` | `route_deviation.view` |
+| POST | `/route-deviations/:id/reason` | `route_deviation.create` |
+| POST | `/route-deviations/:id/resolve` | `route_deviation.resolve` |
+| GET | `/trips/:tripId/route-deviations` | either of the above |
+
+The split is the design. `create` is the crew's — *why* the bus left its route —
+and `resolve` is the office's, and the crew **cannot** resolve their own: a
+self-certifying record is the one thing a bus off route with children aboard
+must not produce. A reason moves the event to `AUTHORIZED`: explained, and still
+waiting for somebody to agree. Giving one is further restricted to the crew
+actually on that trip, by `staffId` against the trip's driver and caretaker.
+Resolving requires a note — a safety record kept with no account of why is the
+same as an open one nobody will reopen.
+
+### A school's own record — M9.4
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/school` | `school.view` |
+| PATCH | `/school` | `school.update` |
+
+Takes no identifier: the school is the caller's own, which `resolveTenant`
+derived from the principal — the same reason `/me/children` and `/me/classes`
+take none.
+
+`status`, `suspendedAt` and `suspendedReason` are absent from the schema **and**
+the response, so a tenant cannot lift its own suspension by PATCHing itself and
+the field never reaches a form that could send it back. `features` is absent
+too: those flags are what a plan sells.
+
+Nested objects merge rather than replace, so sending one setting does not reset
+the other five to their defaults.
+
 ### Platform — M6
 
 Mounted at `/platform`. Every route reads **across tenants**, so each carries

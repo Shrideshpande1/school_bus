@@ -7,7 +7,7 @@ boundary. See `CLAUDE.md` for the coding contract and `docs/` for domain detail.
 tracking (context-pack Phases 1–4), complete and verified in a browser.
 Deferred work is listed at the bottom.
 
-**330 tests** — 308 backend, 22 frontend — plus eight Playwright drivers that
+**358 tests** — 332 backend, 26 frontend — plus eight Playwright drivers that
 walk the live application in a real browser. `npm run verify` for the suites;
 `npm run drive*` for the drivers, which need the stack up and seeded.
 
@@ -25,6 +25,8 @@ walk the live application in a real browser. `npm run verify` for the suites;
 | M9 — Audit: the roadmap, the bug list, and the teacher | ✅ Done |
 | M9.1 — Restyle to the shared design language | ✅ Done |
 | M9.2 — Drawers, table controls, density | ✅ Done |
+| M9.3 — Trips, devices, the top-nav shell | ✅ Done |
+| M9.4 — Deviations and school settings | ✅ Done |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done
 
@@ -555,6 +557,48 @@ nothing, and the first row follows.
 | Seven open rows named no plan | They pointed at other rows instead of saying when they close. The same check now requires every open row to name a milestone, a bug id, or "not scheduled". |
 | Two commits shipped without touching `ROADMAP.md` | `05da863` and `4edbe8d`. The check would not have caught that on its own, which is why the roadmap now also carries a plain-English "what is actually left" section rather than only coloured marks. |
 | Every driver looked for `dialog[open]` | Ten forms became drawers, which are portals rather than native dialogs. The drivers failed immediately, which is the behaviour you want — they now match either. |
+
+---
+
+## M9.3 / M9.4 — the four defects the audit found
+
+All four were the same shape: an API that worked with no screen in front of it.
+`npm run drive:journey` now reports **zero findings**, which is the first time it has.
+
+- [x] **`B-03` Create a trip** — `CreateTripsDrawer`, one run per bus, reported per bus.
+      A trip that already exists is a *skip*, not a failure: the unique index is what
+      makes a duplicate morning run impossible, and calling that an error would mislead
+- [x] **`B-04` Devices** — `BusDevicesDrawer` from each bus row. Scoped to the bus,
+      because `tracking/ping` checks the device is registered *to that bus*. Revoking
+      keeps the record: the positions it reported are part of those trips' history
+- [x] **`B-02` Route deviations** — the other half of `WORKFLOWS.md §4`. The model had
+      no route at all since M5
+- [x] **`B-05` School settings** — `GET`/`PATCH /school`, tenant-scoped
+- [x] The **horizontal top nav** from the reference, table summary chips, "showing X of Y"
+- [x] 28 new backend tests
+
+### The deviation split is the design
+`route_deviation.create` is the crew's — *why* the bus left its route — and
+`route_deviation.resolve` is the office's. The crew explicitly **cannot** resolve their
+own: a self-certifying record is the one thing a bus off route with children aboard must
+not produce. Giving a reason moves the event to AUTHORIZED — explained, and still waiting
+for somebody to agree. The reason is further restricted to the crew actually on that
+trip, by `staffId` against the trip's driver and caretaker, which is the check
+`trackingService` already makes.
+
+### What a school may not do to itself
+`status` and `slug` are absent from the settings schema *and* the response, so a tenant
+cannot lift its own suspension by PATCHing itself — and the field never reaches a form
+that could send it back. `features` is absent too: the flags are what a plan sells, and a
+school switching on `advancedReports` for itself would be helping itself to it.
+
+### Bugs caught
+| Issue | Why it mattered |
+|---|---|
+| Every driver looked for `dialog[open]` | Ten forms became drawers, which are portals rather than native dialogs. The drivers failed immediately — the right behaviour — and now match either. |
+| The new header overflowed at 390px | The school switcher needs ~250px a phone does not have. `drive:admin` caught it; the switcher now lives in the drawer there. |
+| `Trip.publicId` is claimed by the service, not defaulted on the model | A test creating a Trip directly failed validation. ADR-020 moved the sequence to an atomic counter claimed *before* the transaction, so a direct create has to supply one. |
+| One of my own school tests asserted nothing | It created a transport manager and then made the assertion as the *admin*. It now signs in as the manager and checks they may read and not write. |
 
 ---
 

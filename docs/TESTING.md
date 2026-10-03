@@ -1,6 +1,6 @@
 # Testing Strategy
 
-330 tests as of M9: 308 backend, 22 frontend, plus eight browser drivers.
+358 tests as of M9.4: 332 backend, 26 frontend, plus eight browser drivers.
 
 ```bash
 npm run verify              # constants, roadmap, lint, both suites
@@ -40,6 +40,8 @@ must be up: `docker compose up -d`.
 | Parent directory, child links | `tests/integration/people.test.js` | 7 |
 | Platform plane, schools, logs | `tests/integration/platform.test.js` | 36 |
 | Teacher class scoping | `tests/integration/teacher.test.js` | 14 |
+| Route deviations, crew vs office | `tests/integration/deviations.test.js` | 14 |
+| A school's own settings | `tests/integration/school.test.js` | 10 |
 | Accounts, escalation, forced password change | `tests/integration/users.test.js` | 25 |
 | Redaction | `tests/unit/redaction.test.js` | 12 |
 | API client, refresh, error shape | `frontend/tests/apiClient.test.js` | 15 |
@@ -73,6 +75,9 @@ coverage demanded them.
 - An account on an administrator-issued password is refused every route but the
   handful it needs to change that password — and the temporary password reaches
   no audit, security or error log.
+- A crew member cannot resolve their own route deviation, and cannot give a reason for a
+  trip they are not on.
+- A school cannot lift its own suspension or grant itself a feature by PATCHing itself.
 - A teacher reads only their own classes' children, a teacher with no classes reads
   none, and a principal who is not a teacher is unaffected.
 

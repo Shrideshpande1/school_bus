@@ -18,6 +18,13 @@ import { useRecord, useMutation } from '../../hooks/useResource.js';
 import { useLiveNotifications } from '../../hooks/useLiveNotifications.js';
 import { usePermission } from '../../hooks/useAuth.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
+import { DeviationsTab } from './DeviationsTab.jsx';
+
+/** Two halves of the same question: what needs somebody's attention. */
+const TABS = [
+  { value: 'emergencies', label: 'Emergencies' },
+  { value: 'deviations', label: 'Route deviations' },
+];
 import {
   Alert,
   Badge,
@@ -30,6 +37,7 @@ import {
   LoadingState,
   Drawer,
   PageHeader,
+  Tabs,
   StatCard,
   Textarea,
 } from '../../components/ui/index.js';
@@ -56,6 +64,7 @@ const TYPE_META = {
 export function SafetyPage() {
   const { can } = usePermission();
   const [resolving, setResolving] = useState(null);
+  const [tab, setTab] = useState('emergencies');
 
   const fetchSafety = useCallback(async () => {
     const [emergencies, offlineDevices] = await Promise.all([
@@ -80,9 +89,23 @@ export function SafetyPage() {
   const settled = emergencies.filter((e) => ['RESOLVED', 'CLOSED'].includes(e.status));
   const offline = data?.offlineDevices ?? [];
 
+  if (tab === 'deviations') {
+    return (
+      <div className="space-y-3">
+        <PageHeader title="Safety" description="Emergencies, route deviations and devices" />
+        <Tabs tabs={TABS} value={tab} onChange={setTab} label="Safety" panelId="safety-panel" />
+        <div id="safety-panel" role="tabpanel" aria-labelledby="tab-deviations" tabIndex={-1}>
+          <DeviationsTab />
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-4">
-      <PageHeader title="Safety" description="Emergencies, devices and anything needing attention" />
+    <div className="space-y-3">
+      <PageHeader title="Safety" description="Emergencies, route deviations and devices" />
+
+      <Tabs tabs={TABS} value={tab} onChange={setTab} label="Safety" panelId="safety-panel" />
 
       {/*
         The one thing this page exists for. Above the counts, because a count

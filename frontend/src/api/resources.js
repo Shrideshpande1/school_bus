@@ -165,6 +165,24 @@ export const platform = {
   auditLogs: (query) => api.get('/platform/audit-logs', { params: params(query) }).then(unwrapWithMeta),
 };
 
+/** The caller's own school. Takes no identifier — `resolveTenant` supplies it. */
+export const school = {
+  get: () => api.get('/school').then(unwrap),
+  update: (body) => api.patch('/school', body).then(unwrap),
+};
+
+/**
+ * Route deviations. The crew gives a reason; the office signs off — two
+ * permissions, deliberately, so the record is not self-certifying.
+ */
+export const deviations = {
+  list: (query) => api.get('/route-deviations', { params: params(query) }).then(unwrapWithMeta),
+  get: (id) => api.get(`/route-deviations/${id}`).then(unwrap),
+  explain: (id, body) => api.post(`/route-deviations/${id}/reason`, body).then(unwrap),
+  resolve: (id, note) => api.post(`/route-deviations/${id}/resolve`, { note }).then(unwrap),
+  forTrip: (tripId) => api.get(`/trips/${tripId}/route-deviations`).then(unwrap),
+};
+
 /** A parent's own children. Takes no identifier by design. */
 export const family = {
   children: () => api.get('/me/children').then(unwrap),
@@ -189,6 +207,8 @@ export default {
   classes,
   parents,
   users,
+  school,
+  deviations,
   teaching,
   platform,
   family,

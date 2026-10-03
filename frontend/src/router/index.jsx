@@ -26,6 +26,7 @@ import {
   Radio,
   Route as RouteIcon,
   ShieldAlert,
+  SlidersHorizontal,
   Users,
   UserCog,
 } from 'lucide-react';
@@ -52,6 +53,7 @@ const TripsPage = lazy(() => import('../modules/trips/TripsPage.jsx'));
 const PeoplePage = lazy(() => import('../modules/people/PeoplePage.jsx'));
 const PlatformPage = lazy(() => import('../modules/platform/PlatformPage.jsx'));
 const MyClassesPage = lazy(() => import('../modules/teacher/MyClassesPage.jsx'));
+const SettingsPage = lazy(() => import('../modules/settings/SettingsPage.jsx'));
 const SafetyPage = lazy(() => import('../modules/safety/SafetyPage.jsx'));
 const OperationsDashboard = lazy(() => import('../modules/dashboard/OperationsDashboard.jsx'));
 const CrewTripPage = lazy(() => import('../modules/crew/CrewTripPage.jsx'));
@@ -110,6 +112,7 @@ const adminNavigation = [
       },
       { to: '/students', label: 'Students', icon: Users, permissions: [P.STUDENT_VIEW] },
       { to: '/people', label: 'Staff & parents', icon: UserCog, permissions: [P.DRIVER_VIEW, P.PARENT_VIEW] },
+      { to: '/settings', label: 'Settings', icon: SlidersHorizontal, permissions: [P.SCHOOL_VIEW] },
     ],
   },
   /*
@@ -168,6 +171,7 @@ export const router = createBrowserRouter([
               { path: 'people', element: gated([P.DRIVER_VIEW, P.PARENT_VIEW], <PeoplePage />) },
               { path: 'my-classes', element: gated([P.CLASS_VIEW], <MyClassesPage />) },
               { path: 'platform', element: gated([P.CROSS_TENANT_ACCESS], <PlatformPage />) },
+              { path: 'settings', element: gated([P.SCHOOL_VIEW], <SettingsPage />) },
               { path: 'profile', element: screen(<ProfilePage />) },
             ],
           },

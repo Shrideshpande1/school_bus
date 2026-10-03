@@ -22,15 +22,15 @@ IDs are stable. `BUGS.md` rows and commit messages cite them.
 | Area | ✅ done | 🟡 partial | ⬜ pending | ⛔ deferred |
 |---|---|---|---|---|
 | System Admin | 5 | 2 | 8 | 2 |
-| School Admin | 13 | 3 | 5 | 2 |
-| Transport Manager | 5 | 1 | 2 | — |
+| School Admin | 15 | 1 | 5 | 2 |
+| Transport Manager | 5 | 2 | 1 | — |
 | Contractor | — | 4 | 1 | 1 |
 | Driver | 5 | 1 | 1 | — |
-| Caretaker | 5 | 1 | 2 | — |
+| Caretaker | 6 | 1 | 1 | — |
 | Teacher | 3 | — | 1 | — |
 | Parent | 4 | 2 | 3 | 1 |
 | Platform and infrastructure | 13 | 1 | 2 | 2 |
-| **Total** | **53** | **15** | **25** | **8** |
+| **Total** | **56** | **14** | **23** | **8** |
 
 Milestones M0–M9.2 are delivered and recorded in `PROGRESS.md`. Each row below carries
 the milestone that will close it.
@@ -42,15 +42,18 @@ recounts them and fails if they disagree — they were wrong once, by hand, whic
 
 In plain terms, so the status does not have to be read off coloured marks.
 
-**Four defects, all the same shape — an API that works with no screen in front of it.**
-These block real use today and are the next thing to do:
+**The four defects the audit found are fixed.** All were the same shape — an API that
+worked with no screen in front of it:
 
 | | Blocked capability | Rows |
 |---|---|---|
 | ~~1~~ | ~~Create a trip from the UI~~ — **fixed M9.3** | `SC-11` · `B-03` |
 | ~~2~~ | ~~Register and revoke a device~~ — **fixed M9.3** | `SC-12` · `B-04` |
-| 3 | Route deviations cannot be **seen or resolved** | `SC-16`, `CA-07` · `B-02` |
-| 4 | A school has **no settings screen** | `SC-13`, `SA-03` · `B-05` |
+| ~~3~~ | ~~See and resolve a route deviation~~ — **fixed M9.4** | `SC-16`, `CA-07` · `B-02` |
+| ~~4~~ | ~~A school settings screen~~ — **fixed M9.4** | `SC-13` · `B-05` |
+
+**All four are closed.** `npm run drive:journey` now reports zero findings, which is the
+first time it has. The next work is the five milestones below.
 
 **Five milestones of new work**, in the order planned:
 
@@ -82,7 +85,7 @@ Error/security/audit logs · System settings · Support*
 |---|---|---|---|
 | SA-01 | Create a school, with its first administrator | ✅ | `POST /platform/schools` · Platform → Schools → Add school · M8 |
 | SA-02 | List schools with usage counts | ✅ | `GET /platform/schools` · M7 |
-| SA-03 | Edit a school's profile, settings and features | 🟡 | `PATCH /platform/schools/:schoolId` exists; `SchoolFormModal` has **no controls for `settings` or `features`**, so twelve fields are unreachable · M11 |
+| SA-03 | Edit a school's profile, settings and features | 🟡 | A school now owns its own settings (`SC-13`); the platform-side form still has no `features` controls, which M11 adds with the plans that sell them · M11 |
 | SA-04 | Suspend / reinstate a school, with a reason | ✅ | `PATCH /platform/schools/:schoolId/status` · M7 |
 | SA-05 | Act inside any tenant, audited | ✅ | `x-school-id` + `SchoolSwitcher` · every use writes a `CROSS_TENANT_ATTEMPT` row · M7. Self-heals when the stored school is gone (`B-15`) |
 | SA-06 | Platform summary counts | ✅ | `GET /platform/summary` · M7 |
@@ -120,10 +123,10 @@ Incidents/emergencies · Reports · Documents*
 | SC-10 | Live fleet map | ✅ | `GET /tracking/fleet` · `LiveFleetPage` · M5 |
 | SC-11 | Trips — view, manifest, timeline, reconciliation | ✅ | Reads plus `CreateTripsDrawer` — one run per bus, reported per bus · M9.3 |
 | SC-12 | Devices | ✅ | `BusDevicesDrawer` from each bus row — register, revoke, last reported · M9.3 |
-| SC-13 | School setup — own settings | 🟡 | Only reachable through the platform plane, which needs `platform.cross_tenant`. A school admin holds `school.update` and has **no settings screen** · M11 |
+| SC-13 | School setup — own settings | ✅ | `GET`/`PATCH /school`, tenant-scoped · `SettingsPage` · M9.4 |
 | SC-14 | Emergencies | ✅ | `/emergencies` · `SafetyPage` + crew SOS · M6 |
 | SC-15 | **Vehicle incidents** | 🟡 | `INCIDENT_TYPE`/`INCIDENT_STATUS` and four `incident.*` permissions exist; **no model, no router, no screen**. A crew member can set a trip to `BREAKDOWN`, and `transport-assignments/transfer` accepts an `incidentId` nothing can produce · not scheduled |
-| SC-16 | **Route-deviation review and resolution** | 🟡 | `RouteDeviationEvent` is written by `geofenceService` and **has no route at all** — counted on the dashboard, never listable or resolvable · M9 (`B-02`) |
+| SC-16 | Route-deviation review and resolution | ✅ | `/route-deviations` · Safety → Route deviations · the crew explains, the office signs off · M9.4 |
 | SC-17 | **Announcements** | ⬜ | `WORKFLOWS.md §9`. No model, route, screen or permission · M13 |
 | SC-18 | **Reports and analytics** | ⬜ | `reports.view` exists and enforces nothing · M12 |
 | SC-19 | **Billing — plan, usage, invoices** | ⬜ | M11 |
@@ -148,7 +151,7 @@ No section in `PRODUCT.md` — scope is defined by its permission bundle in
 | TM-05 | Emergencies | ✅ | M6 |
 | TM-06 | People — read and update, no account creation | 🟡 | Correct by design; worth confirming the UI hides the create actions · M9 |
 | TM-07 | Reports | ⬜ | Holds `reports.view`, which enforces nothing · M12 |
-| TM-08 | Incidents and deviations | ⬜ | Holds all four `incident.*` and `route_deviation.view/resolve`; none is enforced anywhere · deviations next (`B-02`), incidents not scheduled (`SC-15`) |
+| TM-08 | Incidents and deviations | 🟡 | `route_deviation.view/resolve` are now enforced (`SC-16`); the four `incident.*` still are not · incidents not scheduled (`SC-15`) |
 
 ---
 
@@ -198,7 +201,7 @@ Incident/emergency · Parent contact through approved channels*
 | CA-04 | Works offline, drains on reconnect | ✅ | IndexedDB outbox → `POST /trips/attendance/sync` · M4 |
 | CA-05 | Stop workflow | 🟡 | Geofence events fire server-side and drive notifications; **no per-stop UI** — no arrival confirm, no per-stop grouping of children · M14 |
 | CA-06 | Emergency | ✅ | M6 |
-| CA-07 | Pick a reason for a route deviation | ⬜ | `DEVIATION_REASON` constants exist, `route_deviation.create` is held — no route, no screen · `WORKFLOWS.md §4 step 4` · M9 (`B-02`) |
+| CA-07 | Pick a reason for a route deviation | ✅ | `POST /route-deviations/:id/reason`, restricted to the crew on that trip · M9.4 |
 | CA-08 | Contact a parent through approved channels | ⬜ | Nothing exists; the caretaker holds no parent-facing permission · not scheduled |
 
 ---

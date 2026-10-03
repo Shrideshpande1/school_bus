@@ -14,6 +14,8 @@ import tripRoutes from './trips.routes.js';
 import trackingRoutes from './tracking.routes.js';
 import notificationRoutes from './notifications.routes.js';
 import emergencyRoutes from './emergencies.routes.js';
+import deviationRoutes from './deviations.routes.js';
+import schoolRoutes from './school.routes.js';
 import dashboardRoutes from './dashboard.routes.js';
 import platformRoutes from './platform.routes.js';
 import { env } from '../../config/env.js';
@@ -60,6 +62,8 @@ router.use(tripRoutes); //      /trips + attendance
 router.use(trackingRoutes); //  /tracking
 router.use(notificationRoutes); // /notifications
 router.use(emergencyRoutes); //   /emergencies
+router.use(deviationRoutes); //   /route-deviations
+router.use(schoolRoutes); //      /school — a school's own settings
 router.use(dashboardRoutes); //   /dashboard
 
 // Mounted in later milestones:
