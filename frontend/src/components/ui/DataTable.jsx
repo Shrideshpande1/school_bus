@@ -69,6 +69,20 @@ export function DataTable({
   panelId,
   /** Narrowing controls for the toolbar — see `ListToolbar`'s `filters`. */
   filters,
+  /**
+   * Stretch the list to the bottom of the window.
+   *
+   * On by default. A list sized to its own rows leaves the rest of the screen
+   * as empty page behind it — nine buses on a 1080p monitor ended a third of
+   * the way down, and the eye reads that gap as "something failed to load"
+   * rather than "that is all of them". Filling means the rows scroll inside
+   * the box instead of the page scrolling around it, so the heading, the
+   * controls and the count stay put while the rows move under them.
+   *
+   * Pass `false` on a screen where the list is one panel among several and
+   * has no claim on the whole window.
+   */
+  fill = true,
 }) {
   /** `name` → `-name` → unsorted, which is what a third click should do. */
   const toggleSort = (key) => {
@@ -86,7 +100,16 @@ export function DataTable({
       totals and then a third box of rows reads as three unrelated things that
       happen to be stacked. A list is one object, and its controls belong to it.
     */
-    <ListCard>
+    <ListCard
+      className={clsx(
+        fill && [
+          'flex flex-col',
+          /* Below `lg` the small-screen header is still above this. */
+          'min-h-[calc(100dvh-8rem)]',
+          'lg:min-h-[calc(100dvh-5rem)]',
+        ],
+      )}
+    >
       <ListToolbar
         tabs={tabs}
         activeTab={activeTab}
@@ -105,7 +128,9 @@ export function DataTable({
 
       <ListSummary summary={summary} />
 
-      <div>
+      {/* `min-h-0` so this may shrink inside the flex column; without it a
+          long table pushes the box past the window instead of scrolling. */}
+      <div className={clsx(fill && 'flex min-h-0 flex-1 flex-col')}>
         {error && <ErrorState error={error} onRetry={onRetry} className="m-4" />}
 
         {!error && loading && <LoadingState />}
@@ -127,7 +152,12 @@ export function DataTable({
               collapsed border does not reliably paint on one either, which is
               what the shadow underneath is for.
             */}
-            <div className="max-h-[70vh] overflow-auto">
+            <div
+              className={clsx(
+                'overflow-auto',
+                fill ? 'min-h-0 flex-1' : 'max-h-[70vh]',
+              )}
+            >
               <table className="hidden w-full text-left text-sm sm:table">
                 <thead>
                   <tr>
