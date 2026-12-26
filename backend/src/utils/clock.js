@@ -91,4 +91,44 @@ export function wallClockToUtc(day, hhmm, timeZone = 'Asia/Kolkata') {
   return instant;
 }
 
-export default { wallClockToUtc };
+/**
+ * The calendar day it is *at the school*, as a `serviceDate`.
+ *
+ * `Trip.serviceDate` is UTC midnight of a calendar date, and the obvious way
+ * to derive today's — zero the clock on `new Date()` — is wrong for exactly
+ * the hours that matter. A morning run leaves around 06:30 in Asia/Kolkata,
+ * which is 01:00 UTC; but a driver opening the app at 05:00 local is still on
+ * the *previous* UTC date, and would be shown yesterday's trips, or none.
+ *
+ * @param {Date} [instant] defaults to now
+ * @param {string} [timeZone] the school's
+ * @returns {Date} UTC midnight of the local calendar date
+ */
+export function localCalendarDate(instant = new Date(), timeZone = 'Asia/Kolkata') {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+      .formatToParts(instant)
+      .map((part) => [part.type, part.value]),
+  );
+
+  return new Date(
+    Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), 0, 0, 0, 0),
+  );
+}
+
+/**
+ * Day of the week at the school. 0 is Sunday, matching `Date#getUTCDay`.
+ *
+ * Read off the calendar date rather than the instant, so it agrees with
+ * `localCalendarDate` by construction.
+ */
+export function localWeekday(instant = new Date(), timeZone = 'Asia/Kolkata') {
+  return localCalendarDate(instant, timeZone).getUTCDay();
+}
+
+export default { wallClockToUtc, localCalendarDate, localWeekday };

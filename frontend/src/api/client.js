@@ -34,7 +34,21 @@ export const API_PREFIX = '/api/v1';
  *
  * undefined, not '', so socket.io falls back to its own default.
  */
-export const SOCKET_URL = BASE_URL || undefined;
+/*
+ * `VITE_SOCKET_URL` exists because the two cannot always share an answer.
+ *
+ * The refresh token is a cookie, and a cookie sent to a different site than
+ * the page is a third-party cookie — blocked outright in Chrome's Incognito
+ * and increasingly elsewhere. The symptom is a session that works until the
+ * access token expires and then signs the user out on reload, with nothing
+ * wrong on the server. The cure is to serve the API from the page's own
+ * origin, which a static host does by proxying `/api` to it.
+ *
+ * A proxy cannot carry the websocket, though. So HTTP goes same-origin and
+ * the socket keeps the API's real address — safe, because the handshake
+ * authenticates with the access token in `auth.token` and never the cookie.
+ */
+export const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || BASE_URL || undefined;
 
 /** Held in a module variable, deliberately not in storage. */
 let accessToken = null;

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
+import clsx from 'clsx';
 import { Save } from 'lucide-react';
+
+/** Index matches `Date#getUTCDay`, which is what the server stores. */
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 import { school as schoolApi } from '../../api/resources.js';
 import { useRecord, useMutation } from '../../hooks/useResource.js';
@@ -76,6 +80,8 @@ export function SettingsPage() {
         notifyParentsOnDeviation: form.notifyParentsOnDeviation,
         reconciliationOverrideRequiresAdmin: form.reconciliationOverrideRequiresAdmin,
         locationRetentionDays: Number(form.locationRetentionDays),
+        autoCreateTrips: form.autoCreateTrips,
+        operatingDays: form.operatingDays,
       },
     }),
   );
@@ -91,6 +97,21 @@ export function SettingsPage() {
 
   if (loading || !form) return <LoadingState label="Loading settings…" />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
+
+  /**
+   * Turn a weekday on or off, never leaving the set empty.
+   *
+   * A school that runs on no day at all is one whose crews open the app to
+   * nothing every morning, and a settings form is not where anybody would
+   * think to look for the cause.
+   */
+  const toggleDay = (index) =>
+    setForm((held) => {
+      const days = held.operatingDays ?? [1, 2, 3, 4, 5];
+      const next = days.includes(index) ? days.filter((d) => d !== index) : [...days, index];
+      if (next.length === 0) return held;
+      return { ...held, operatingDays: next.sort((a, b) => a - b) };
+    });
 
   const set = (key) => (e) =>
     setForm((f) => ({
@@ -182,6 +203,46 @@ export function SettingsPage() {
           description="These change what the product does, not how it looks"
         />
         <CardBody className="space-y-4">
+          <Checkbox
+            label="Put each day's trips on the board automatically"
+            hint="The morning and afternoon runs appear for every bus that has a route, on the days you run. Turn this off if the office builds the rota by hand."
+            checked={form.autoCreateTrips !== false}
+            onChange={set('autoCreateTrips')}
+            disabled={!editable}
+          />
+
+          <fieldset disabled={!editable}>
+            <legend className="text-sm font-medium text-gray-900 dark:text-gray-100">
+              Days the buses run
+            </legend>
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              Holidays are separate — declare those on the calendar and they win over this.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {WEEKDAYS.map((label, index) => {
+                const on = (form.operatingDays ?? [1, 2, 3, 4, 5]).includes(index);
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => toggleDay(index)}
+                    disabled={!editable}
+                    className={clsx(
+                      'h-7 rounded-sm px-2.5 text-xs font-medium',
+                      'disabled:cursor-not-allowed disabled:opacity-60',
+                      on
+                        ? 'bg-brand-600 text-white'
+                        : 'border border-gray-300 text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700',
+                    )}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
           <Checkbox
             label="Require a vehicle check before a trip can start"
             hint="A driver cannot start a run until the checklist is submitted. Turning this off removes the gate."

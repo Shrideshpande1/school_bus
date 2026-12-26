@@ -93,6 +93,50 @@ const schoolSchema = new Schema(
        * make last week's queue look late.
        */
       complaintResponseHours: { type: Number, default: 48, min: 1, max: 720 },
+
+      /**
+       * Put the day's trips on the board without anybody asking.
+       *
+       * A trip had to be created before it could be started, which made every
+       * school morning depend on somebody in the office remembering. Forget
+       * once and the drivers open the app to an empty day: no manifest, no
+       * attendance, no tracking for the parents — and the failure arrives at
+       * half past six, when there is nobody to fix it.
+       *
+       * With this on, the trips for an operating day are provisioned from the
+       * fleet's own defaults the first time anyone looks at that day. The
+       * driver's job goes back to being one button.
+       *
+       * It is a setting rather than a rule because a school that builds its
+       * rota by hand every evening would find trips it did not ask for, and
+       * an unexpected trip is worse than a missing one: it carries a manifest
+       * of real children.
+       */
+      autoCreateTrips: { type: Boolean, default: true },
+
+      /**
+       * The days buses run. 0 is Sunday, matching `Date#getUTCDay`.
+       *
+       * Monday to Friday by default. Indian schools commonly run a six-day
+       * week, so this is the first thing a new tenant is likely to change,
+       * which is why it is a list rather than a "weekends off" switch.
+       *
+       * Holidays are not expressed here. They are dated, they come from the
+       * calendar, and `isTransportHoliday` already owns them.
+       */
+      operatingDays: {
+        type: [Number],
+        default: [1, 2, 3, 4, 5],
+        validate: {
+          validator: (days) =>
+            Array.isArray(days) &&
+            days.length > 0 &&
+            days.length <= 7 &&
+            days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6) &&
+            new Set(days).size === days.length,
+          message: 'operatingDays must be a non-empty set of distinct weekdays, 0 (Sunday) to 6.',
+        },
+      },
     },
 
     /**

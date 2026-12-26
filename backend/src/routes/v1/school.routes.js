@@ -66,6 +66,19 @@ const updateSchema = z.object({
       reconciliationOverrideRequiresAdmin: z.boolean().optional(),
       locationRetentionDays: z.coerce.number().int().min(1).max(365).optional(),
       complaintResponseHours: z.coerce.number().int().min(1).max(720).optional(),
+      autoCreateTrips: z.boolean().optional(),
+      /*
+       * A set of weekdays, 0 (Sunday) to 6. Non-empty, because a school that
+       * runs on no day at all is a school whose crews open the app to nothing
+       * every morning, and a settings form is not where anybody would look
+       * for the cause.
+       */
+      operatingDays: z
+        .array(z.coerce.number().int().min(0).max(6))
+        .min(1)
+        .max(7)
+        .refine((days) => new Set(days).size === days.length, 'Days must be distinct.')
+        .optional(),
     })
     .optional(),
 });

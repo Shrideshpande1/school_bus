@@ -39,7 +39,10 @@ import {
 } from '../constants/domain.js';
 import { supportsTransactions } from '../config/db.js';
 import { toPoint } from '../utils/geo.js';
-import { wallClockToUtc } from '../utils/clock.js';
+import { wallClockToUtc, localCalendarDate } from '../utils/clock.js';
+import { logger } from '../config/logger.js';
+
+const log = logger.child({ module: 'trips' });
 
 /** Calendar day at UTC midnight, so a day's trips group regardless of timezone. */
 export const toServiceDate = (value = new Date()) => {
@@ -67,11 +70,26 @@ async function inTransaction(fn) {
 /* Reads                                                                      */
 /* -------------------------------------------------------------------------- */
 
-export function listTrips(ctx, { serviceDate, status, busId, tripType, limit = 50 } = {}) {
+export async function listTrips(ctx, { serviceDate, status, busId, tripType, limit = 50 } = {}) {
   const filter = { schoolId: ctx.schoolId };
 
   if (serviceDate) {
     const day = toServiceDate(serviceDate);
+
+    /*
+     * Looking at a day brings it into being (`ensureDayTrips`).
+     *
+     * Only forwards. Provisioning a past date would manufacture a morning
+     * that never ran, complete with a manifest of children who were never on
+     * a bus, and that fiction would then be reported on. A day that was
+     * missed stays missed.
+     */
+    if (day.getTime() >= toServiceDate().getTime()) {
+      await ensureDayTrips(ctx, { serviceDate: day }).catch((err) =>
+        log.warn({ err: err?.message }, 'Could not provision the day being listed'),
+      );
+    }
+
     filter.serviceDate = { $gte: day, $lt: new Date(day.getTime() + 86_400_000) };
   }
   if (status) filter.status = status;
@@ -179,7 +197,20 @@ const countManifest = (manifest) => ({
  * list while sitting in a bus.
  */
 export async function crewTripsToday(ctx, { driverId, caretakerId } = {}) {
-  const day = toServiceDate();
+  /*
+   * The crew opening the app is what puts the day on the board.
+   *
+   * This is the call that matters most. The driver is the first person awake
+   * and the last one who can do anything about an empty day — by the time
+   * they are on the kerb, there is nobody in the office to create a trip for
+   * them. A failure here must still show whatever is already there, so it is
+   * caught: a provisioning problem is not a reason to hide this morning's
+   * manifest from the person driving it.
+   */
+  const { serviceDate: day } = await ensureDayTrips(ctx).catch((err) => {
+    log.warn({ err: err?.message }, 'Could not provision today for the crew');
+    return { serviceDate: toServiceDate() };
+  });
 
   const filter = {
     schoolId: ctx.schoolId,
@@ -205,6 +236,139 @@ export async function crewTripsToday(ctx, { driverId, caretakerId } = {}) {
     t.status === TRIP_STATUS.COMPLETED ? 2 : t.status === TRIP_STATUS.SCHEDULED ? 1 : 0;
 
   return trips.sort((a, b) => rank(a) - rank(b));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Provisioning a day                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Put an operating day's trips on the board, without anybody asking.
+ *
+ * Until this existed, a trip had to be created before it could be started, so
+ * every school morning depended on somebody in the office remembering. Forget
+ * once and the crews open the app to an empty day — no manifest, no
+ * attendance, no tracking for the parents — and the failure lands at half
+ * past six, when there is nobody to fix it.
+ *
+ * It is **lazy, not scheduled**. A nightly job would be the obvious design
+ * and is the wrong one here: a queued job needs a worker process, and a
+ * deployment without one fails exactly the way the office forgetting did,
+ * only more quietly. Reading the day is the trigger instead, so the first
+ * person to look — a driver opening the crew app, the office opening Trips —
+ * is what brings the day into being. Nothing to run, nothing to remember,
+ * nothing to miss.
+ *
+ * Safe to call on every read. It is idempotent three times over: the early
+ * return below, the duplicate check inside `createTrip`, and the unique index
+ * on `(schoolId, busId, serviceDate, tripType)` which decides the race when
+ * two drivers open the app in the same second.
+ *
+ * It provisions **only from the fleet's own defaults** — a bus in service
+ * with a default route — and it never guesses. A bus with no default route
+ * produces nothing, because a trip carries a manifest of real children and
+ * inventing a route for them is worse than showing nothing at all.
+ *
+ * Returns the day it worked on, because that day is the school's own and a
+ * caller filtering on `toServiceDate()` would be a timezone out before dawn.
+ *
+ * @returns {Promise<{created: number, skipped: string|null, serviceDate: Date}>}
+ */
+export async function ensureDayTrips(ctx, { serviceDate, req } = {}) {
+  const school = await School.findById(ctx.schoolId)
+    .select('timezone settings.autoCreateTrips settings.operatingDays')
+    .lean();
+
+  if (!school) {
+    return { created: 0, skipped: 'no-school', serviceDate: toServiceDate(serviceDate) };
+  }
+
+  const day = serviceDate
+    ? toServiceDate(serviceDate)
+    : localCalendarDate(new Date(), school.timezone);
+
+  if (school.settings?.autoCreateTrips === false) {
+    return { created: 0, skipped: 'disabled', serviceDate: day };
+  }
+
+  const operating = school.settings?.operatingDays ?? [1, 2, 3, 4, 5];
+  if (!operating.includes(day.getUTCDay())) {
+    return { created: 0, skipped: 'not-an-operating-day', serviceDate: day };
+  }
+
+  const { holiday } = await isTransportHoliday(ctx.schoolId, day);
+  if (holiday) return { created: 0, skipped: 'holiday', serviceDate: day };
+
+  /*
+   * The cheap way out, and the one taken all day long.
+   *
+   * After the first read of a morning the trips exist, and this is a single
+   * indexed count rather than a fleet-wide scan. It deliberately does not
+   * check that *every* bus has one: a bus added at lunchtime does not
+   * retroactively acquire a morning run, and the office creating that by
+   * hand is the honest outcome.
+   */
+  const already = await Trip.countDocuments({ schoolId: ctx.schoolId, serviceDate: day });
+  if (already > 0) return { created: 0, skipped: 'already-provisioned', serviceDate: day };
+
+  const buses = await Bus.find({
+    schoolId: ctx.schoolId,
+    status: { $in: [BUS_STATUS.AVAILABLE, BUS_STATUS.ASSIGNED] },
+    defaultRouteId: { $ne: null },
+  })
+    .select('_id defaultRouteId defaultDriverId defaultCaretakerId crewMode')
+    .lean();
+
+  let created = 0;
+
+  for (const bus of buses) {
+    const driverOnly = (bus.crewMode ?? CREW_MODE.DRIVER_AND_CARETAKER) === CREW_MODE.DRIVER_ONLY;
+
+    /*
+     * A one-person van with no default driver has nobody who can record
+     * attendance, and `createTrip` refuses it. Skipping here keeps that
+     * refusal out of the log on every read of every morning.
+     */
+    if (driverOnly && !bus.defaultDriverId) continue;
+
+    for (const tripType of [TRIP_TYPE.MORNING, TRIP_TYPE.AFTERNOON]) {
+      try {
+        await createTrip(
+          ctx,
+          {
+            busId: bus._id,
+            routeId: bus.defaultRouteId,
+            tripType,
+            serviceDate: day,
+            driverId: bus.defaultDriverId ?? undefined,
+            caretakerId: driverOnly ? undefined : (bus.defaultCaretakerId ?? undefined),
+          },
+          { req },
+        );
+        created += 1;
+      } catch (err) {
+        /*
+         * One bus must not cost the other eight their morning.
+         *
+         * A duplicate key or a CONFLICT is the race resolving itself and is
+         * not worth a line. Anything else is a bus that genuinely cannot run
+         * today — retired mid-provision, a route deleted — and the office
+         * sees that as a missing row, which is the truth.
+         */
+        if (err?.code === ERROR_CODES.CONFLICT || err?.code === 11000) continue;
+        log.warn(
+          { busId: String(bus._id), tripType, err: err?.message },
+          'Could not provision a trip',
+        );
+      }
+    }
+  }
+
+  if (created > 0) {
+    log.info({ schoolId: String(ctx.schoolId), serviceDate: day, created }, 'Provisioned a day');
+  }
+
+  return { created, skipped: null, serviceDate: day };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -744,6 +908,7 @@ export default {
   listTrips,
   getTrip,
   crewTripsToday,
+  ensureDayTrips,
   createTrip,
   submitChecklist,
   startTrip,
