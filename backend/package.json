@@ -24,6 +24,7 @@
     "verify:logins": "node --env-file=.env src/seed/verifyLogins.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
     "bullmq": "^5.34.2",
     "compression": "^1.7.5",
     "cookie-parser": "^1.4.7",
