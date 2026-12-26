@@ -1,11 +1,17 @@
 import { useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import clsx from 'clsx';
 import { useDispatch, useSelector } from 'react-redux';
-import { Bus, LogOut, Menu, X } from 'lucide-react';
+import { Bus, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 
 import { useAuth, usePermission } from '../hooks/useAuth.js';
 import { logout, selectTenant } from '../store/authSlice.js';
-import { toggleSidebar, selectSidebarOpen } from '../store/uiSlice.js';
+import {
+  toggleSidebar,
+  toggleSidebarCollapsed,
+  selectSidebarOpen,
+  selectSidebarCollapsed,
+} from '../store/uiSlice.js';
 import { roleLabel } from '../constants/roles.js';
 import { IconButton } from '../components/ui/index.js';
 import { ToastRegion } from '../components/layout/ToastRegion.jsx';
@@ -37,11 +43,27 @@ import { PERMISSIONS as P } from '../constants/permissions.js';
  * portals are used on.
  *
  * Below `lg` the same rail is the drawer it always was.
+ *
+ * **There is no header on a wide screen.** There was one, and by the end it
+ * held two buttons — the bell and the theme switch — plus a school name the
+ * rail already shows. A full-width bar for two buttons is 48px of vertical
+ * space spent on chrome, on screens where the content below it is a fleet
+ * table or a live map. Both buttons moved into the rail's own header row,
+ * beside the mark. The bar survives only below `lg`, where it is the one
+ * thing that opens the drawer.
+ *
+ * The rail also narrows to its icons, remembered across visits, because the
+ * screens that most want the width — the map, the org chart, a wide table —
+ * are the ones where a reader already knows the navigation by heart.
  */
+/** The bell's button on the rail, in the rail's own tokens. */
+const SHELL_ICON = 'text-shell-muted hover:bg-shell-hover hover:text-shell-fg';
+
 export function AppLayout({ navigation = [], title }) {
   const dispatch = useDispatch();
   const location = useLocation();
   const drawerOpen = useSelector(selectSidebarOpen);
+  const railNarrow = useSelector(selectSidebarCollapsed);
   const { user } = useAuth();
   const { can, canAny } = usePermission();
   const tenant = useSelector(selectTenant);
@@ -89,22 +111,30 @@ export function AppLayout({ navigation = [], title }) {
    * hear the way out of the product twice and have no way to tell which is
    * which. Exactly one is rendered at any width, drawer open or shut.
    */
-  const account = (withSignOut) => (
-    <div className="flex items-center gap-1 px-2 py-2">
+  const account = (withSignOut, narrow = false) => (
+    <div className={clsx('flex items-center gap-1 py-2', narrow ? 'flex-col px-1' : 'px-2')}>
       <NavLink
         to="/profile"
         onClick={close}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-1.5 py-1.5 hover:bg-white/10"
+        title={narrow ? user?.fullName : undefined}
+        className={clsx(
+          'flex min-w-0 items-center gap-2 rounded-sm py-1.5 hover:bg-shell-hover',
+          narrow ? 'justify-center px-1.5' : 'flex-1 px-1.5',
+        )}
       >
         <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-500 text-xs font-semibold text-white">
           {(user?.firstName?.[0] ?? '?').toUpperCase()}
         </span>
-        <span className="min-w-0 text-left">
-          <span className="block truncate text-xs font-medium text-white">{user?.fullName}</span>
-          <span className="block truncate text-[11px] text-shell-muted">
-            {roleLabel(user?.role)}
+        {!narrow && (
+          <span className="min-w-0 text-left">
+            <span className="block truncate text-xs font-medium text-shell-fg">
+              {user?.fullName}
+            </span>
+            <span className="block truncate text-[11px] text-shell-muted">
+              {roleLabel(user?.role)}
+            </span>
           </span>
-        </span>
+        )}
       </NavLink>
       {withSignOut && (
         <IconButton
@@ -118,13 +148,39 @@ export function AppLayout({ navigation = [], title }) {
     </div>
   );
 
-  const rail = ({ withSignOut = true, ...props } = {}) => (
+  /**
+   * The bell and the theme switch, in the rail's header row.
+   *
+   * Rendered only where the rail is full width. The drawer passes its own
+   * close button as `headerAction` and the small-screen header keeps its own
+   * copies, so exactly one of each control exists at any width.
+   */
+  const headerTools = (
+    <>
+      <NotificationBell align="left" buttonClassName={SHELL_ICON} />
+      <ThemeToggle variant="shell" size="sm" />
+    </>
+  );
+
+  const rail = ({ withSignOut = true, narrow = false, ...props } = {}) => (
     <SideNav
       sections={visible}
       title={title ?? 'Transport'}
+      narrow={narrow}
       /* The switcher needs the width a rail has and a header row does not. */
-      headerExtra={isOperator ? <SchoolSwitcher /> : null}
-      footer={account(withSignOut)}
+      /*
+       * An operator switches school here; everybody else is told which one
+       * they are in. That line used to sit in the header bar, which no
+       * longer exists on a wide screen.
+       */
+      headerExtra={
+        isOperator ? (
+          <SchoolSwitcher />
+        ) : user?.school?.name ? (
+          <p className="truncate text-sm font-medium text-shell-fg">{user.school.name}</p>
+        ) : null
+      }
+      footer={account(withSignOut, narrow)}
       {...props}
     />
   );
@@ -136,8 +192,25 @@ export function AppLayout({ navigation = [], title }) {
       </a>
 
       {/* The rail, from `lg` up. */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-shell-line lg:block">
-        {rail()}
+      <aside
+        className={clsx(
+          'fixed inset-y-0 left-0 z-40 hidden border-r border-shell-line lg:block',
+          railNarrow ? 'w-16' : 'w-64',
+        )}
+      >
+        {rail({
+          narrow: railNarrow,
+          headerTools: railNarrow ? null : headerTools,
+          headerAction: (
+            <IconButton
+              icon={railNarrow ? PanelLeftOpen : PanelLeftClose}
+              label={railNarrow ? 'Expand navigation' : 'Collapse navigation'}
+              variant="shell"
+              size="sm"
+              onClick={() => dispatch(toggleSidebarCollapsed())}
+            />
+          ),
+        })}
       </aside>
 
       {/* Below `lg`, the same rail as a drawer. */}
@@ -167,34 +240,28 @@ export function AppLayout({ navigation = [], title }) {
         </>
       )}
 
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-30 border-b border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
+      <div className={clsx('transition-[padding] duration-200', railNarrow ? 'lg:pl-16' : 'lg:pl-64')}>
+        {/*
+          Small screens only. On a wide screen the rail carries the mark, the
+          school, the bell, the theme switch and the way out, so a bar here
+          would hold nothing that is not already on the page.
+        */}
+        <header className="sticky top-0 z-30 border-b border-gray-200 bg-white lg:hidden dark:border-gray-700 dark:bg-gray-800">
           <div className="mx-auto flex h-12 max-w-[1400px] items-center gap-2 px-3">
             <IconButton
               icon={Menu}
               label="Open navigation"
               size="sm"
-              className="lg:hidden"
               onClick={() => dispatch(toggleSidebar(true))}
             />
 
             {/* The mark lives in the rail; a narrow screen has no rail. */}
-            <NavLink to="/" className="flex shrink-0 items-center gap-2 lg:hidden">
+            <NavLink to="/" className="flex shrink-0 items-center gap-2">
               <Bus className="size-5 text-brand-500" aria-hidden="true" />
               <span className="hidden text-sm font-semibold text-gray-900 sm:block dark:text-gray-100">
                 {title ?? 'Transport'}
               </span>
             </NavLink>
-
-            {/*
-              Whose data is on screen. An operator switches school from the
-              rail; everybody else is reminded which school they are in.
-            */}
-            {!isOperator && user?.school?.name && (
-              <p className="hidden min-w-0 truncate text-sm font-medium text-gray-700 lg:block dark:text-gray-200">
-                {user.school.name}
-              </p>
-            )}
 
             <div className="ml-auto flex shrink-0 items-center gap-1">
               <NotificationBell />
@@ -209,7 +276,6 @@ export function AppLayout({ navigation = [], title }) {
                 icon={LogOut}
                 label="Sign out"
                 size="sm"
-                className="lg:hidden"
                 onClick={() => dispatch(logout())}
               />
             </div>

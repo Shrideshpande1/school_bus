@@ -24,6 +24,16 @@ import { readCollapsedGroups, writeCollapsedGroups } from './navGroups.js';
  * arriving at a page whose own navigation entry is hidden is disorienting, and
  * the viewer did not collapse that group in order to lose their place in it.
  *
+ * `narrow` is the whole rail reduced to its icons. It is a different thing
+ * from a collapsed *group*: the group hides links, the rail keeps every link
+ * and gives back the width. In that state the group headings become rules,
+ * because a heading with no room for its word is just noise, and each link
+ * carries its label as a `title` so the name is a hover away.
+ *
+ * Every colour here is a `shell-*` token. The rail is the one surface whose
+ * foreground cannot be inherited from the page, and hard-coded `text-white`
+ * is what made it unreadable the moment the surface followed the theme.
+ *
  * Nothing here is a security control. Items are filtered by permission before
  * they reach this component, and the server checks the same permission again
  * on every request.
@@ -35,7 +45,9 @@ export function SideNav({
   onNavigate,
   headerAction,
   headerExtra,
+  headerTools,
   footer,
+  narrow = false,
 }) {
   const { pathname } = useLocation();
   const [collapsed, setCollapsed] = useState(readCollapsedGroups);
@@ -49,25 +61,55 @@ export function SideNav({
   }, []);
 
   return (
-    <div className="flex h-full w-64 flex-col bg-shell">
-      <div className="flex h-12 shrink-0 items-center gap-2 px-3">
+    <div
+      className={clsx(
+        'flex h-full flex-col bg-shell transition-[width] duration-200',
+        narrow ? 'w-16' : 'w-64',
+      )}
+    >
+      <div
+        className={clsx(
+          'flex h-12 shrink-0 items-center gap-1',
+          narrow ? 'justify-center px-1' : 'px-3',
+        )}
+      >
         <NavLink
           to="/"
           onClick={onNavigate}
-          className="flex min-w-0 items-center gap-2 rounded-sm px-1 py-1 hover:bg-white/5"
+          title={narrow ? title : undefined}
+          className={clsx(
+            'flex min-w-0 items-center gap-2 rounded-sm py-1 hover:bg-shell-hover',
+            narrow ? 'px-1.5' : 'px-1',
+          )}
         >
-          <Icon className="size-5 shrink-0 text-brand-400" aria-hidden="true" />
-          <span className="truncate text-sm font-semibold text-white">{title}</span>
+          <Icon className="size-5 shrink-0 text-brand-500" aria-hidden="true" />
+          {!narrow && (
+            <span className="truncate text-sm font-semibold text-shell-fg">{title}</span>
+          )}
         </NavLink>
-        {headerAction && <div className="ml-auto shrink-0">{headerAction}</div>}
+
+        {/*
+          The bell and the theme switch, which used to be the entire contents
+          of a full-width header bar. Two buttons do not earn a bar, so they
+          sit here beside the mark. Hidden when the rail is narrow, where
+          there is room for neither — the header on small screens keeps them.
+        */}
+        {headerTools && !narrow && (
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">{headerTools}</div>
+        )}
+
+        {headerAction && <div className={clsx('shrink-0', !headerTools && 'ml-auto')}>{headerAction}</div>}
       </div>
 
       {/* The horizontal rule under the mark, before anything that navigates. */}
       <hr className="shrink-0 border-shell-line" />
 
-      {headerExtra && <div className="shrink-0 px-3 py-3">{headerExtra}</div>}
+      {headerExtra && !narrow && <div className="shrink-0 px-3 py-3">{headerExtra}</div>}
 
-      <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
+      <nav
+        aria-label="Main"
+        className={clsx('min-h-0 flex-1 overflow-y-auto py-3', narrow ? 'px-1.5' : 'px-2')}
+      >
         {sections.map((section) =>
           section.label ? (
             <NavGroup
@@ -77,11 +119,12 @@ export function SideNav({
               collapsed={collapsed.includes(section.label)}
               onToggle={() => toggle(section.label)}
               onNavigate={onNavigate}
+              narrow={narrow}
             />
           ) : (
             <ul key={section.key ?? 'flat'} className="space-y-0.5">
               {section.items.map((item) => (
-                <NavItem key={item.to} item={item} onNavigate={onNavigate} />
+                <NavItem key={item.to} item={item} onNavigate={onNavigate} narrow={narrow} />
               ))}
             </ul>
           ),
@@ -111,10 +154,30 @@ function holdsPage(item, pathname) {
   return pathname === item.to || pathname.startsWith(`${item.to}/`);
 }
 
-function NavGroup({ section, pathname, collapsed, onToggle, onNavigate }) {
+function NavGroup({ section, pathname, collapsed, onToggle, onNavigate, narrow }) {
   const holdsCurrent = section.items.some((item) => holdsPage(item, pathname));
   const open = holdsCurrent || !collapsed;
   const panelId = `nav-${section.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+
+  /*
+   * Narrow: the heading becomes a rule and every item stays visible.
+   *
+   * Hiding links behind a heading nobody can read would make the narrow rail
+   * a worse navigation rather than a smaller one, and the group's open state
+   * is a preference about labels, not about reaching a screen.
+   */
+  if (narrow) {
+    return (
+      <div className="mb-2">
+        <hr className="mx-1 mb-2 border-shell-line first:hidden" aria-hidden="true" />
+        <ul className="space-y-0.5">
+          {section.items.map((item) => (
+            <NavItem key={item.to} item={item} onNavigate={onNavigate} narrow />
+          ))}
+        </ul>
+      </div>
+    );
+  }
 
   return (
     <div className="mb-2">
@@ -123,7 +186,7 @@ function NavGroup({ section, pathname, collapsed, onToggle, onNavigate }) {
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={panelId}
-        className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-shell-muted hover:bg-white/5 hover:text-white"
+        className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-shell-muted hover:bg-shell-hover hover:text-shell-fg"
       >
         <span className="truncate">{section.label}</span>
         <ChevronDown
@@ -141,28 +204,51 @@ function NavGroup({ section, pathname, collapsed, onToggle, onNavigate }) {
   );
 }
 
-function NavItem({ item, onNavigate }) {
+function NavItem({ item, onNavigate, narrow = false }) {
+  const badge = item.badge != null && item.badge > 0 ? item.badge : null;
+
   return (
     <li>
       <NavLink
         to={item.to}
         end={item.end}
         onClick={onNavigate}
+        title={narrow ? item.label : undefined}
         className={({ isActive }) =>
           clsx(
-            'flex items-center gap-2.5 rounded-sm px-2.5 py-2 text-sm',
+            'relative flex items-center rounded-sm text-sm',
+            narrow ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-2.5 py-2',
             isActive
-              ? 'bg-white/95 font-medium text-brand-700'
-              : 'text-gray-300 hover:bg-white/10 hover:text-white',
+              ? 'bg-shell-active font-medium text-shell-active-fg'
+              : 'text-shell-muted hover:bg-shell-hover hover:text-shell-fg',
           )
         }
       >
         {item.icon && <item.icon className="size-4 shrink-0" aria-hidden="true" />}
-        <span className="truncate">{item.label}</span>
-        {item.badge != null && item.badge > 0 && (
-          <span className="ml-auto rounded-sm bg-status-danger px-1.5 text-xs font-medium text-white tabular-nums">
-            {item.badge}
-          </span>
+        {narrow ? (
+          <>
+            <span className="sr-only">{item.label}</span>
+            {/*
+              A count has no room here, so it becomes a dot. The number is
+              still on the screen the link leads to; what the rail owes a
+              narrow viewer is "there is something here", not how much.
+            */}
+            {badge && (
+              <span
+                className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-status-danger"
+                aria-hidden="true"
+              />
+            )}
+          </>
+        ) : (
+          <>
+            <span className="truncate">{item.label}</span>
+            {badge && (
+              <span className="ml-auto rounded-sm bg-status-danger px-1.5 text-xs font-medium text-white tabular-nums">
+                {badge}
+              </span>
+            )}
+          </>
         )}
       </NavLink>
     </li>

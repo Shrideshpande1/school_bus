@@ -101,12 +101,29 @@
   --color-action-flag-dk: #fbbf24;
   --color-action-flag-bg-dk: #451a03;
 
-  /* The sidebar's own surface. "Classic Dark" from the reference's sidebar
-     options — it reads as chrome rather than content in both modes, which is
-     what keeps the page itself the thing you look at. */
-  --color-shell: #36384c;
-  --color-shell-line: #484b63;
-  --color-shell-muted: #9ca3af;
+  /*
+   * The sidebar's own surface.
+   *
+   * It was one fixed dark slate in both themes, on the argument that chrome
+   * should read as chrome. In practice it fought the page at both ends: a
+   * near-black rail against a near-white page in light mode, and in dark mode
+   * a rail *lighter* than the content it framed, which inverts the depth the
+   * eye expects.
+   *
+   * So the rail follows the theme now. The values below are the light set;
+   * `.dark` further down replaces them. Every rail colour is a token — the
+   * surface, its text, its hover, its selected row — because the rail is the
+   * one surface in the product whose foreground cannot be inherited from the
+   * page, and a hard-coded `text-white` is exactly what made the light rail
+   * unreadable the moment the surface stopped being dark.
+   */
+  --color-shell: #ffffff;
+  --color-shell-line: #e2e8f0;
+  --color-shell-muted: #64748b;
+  --color-shell-fg: #1e293b;
+  --color-shell-hover: #f1f5f9;
+  --color-shell-active: #e8f1fd;
+  --color-shell-active-fg: #2f4584;
 
   /* Chart palette, in use order. From the reference's CHART_COLORS. */
   --color-chart-1: #02caff;
@@ -126,6 +143,23 @@
   --radius-sm: 0.125rem;
   --radius-DEFAULT: 0.25rem;
   --radius-card: 0.25rem;
+}
+
+/*
+ * The rail in dark mode.
+ *
+ * Deliberately a touch lighter than the page (`gray-900`, #111827) rather
+ * than darker: the rail sits in front of the content, and a surface that
+ * recedes behind what it frames reads as a hole in the page.
+ */
+.dark {
+  --color-shell: #1a1f2e;
+  --color-shell-line: #2b3246;
+  --color-shell-muted: #94a3b8;
+  --color-shell-fg: #e2e8f0;
+  --color-shell-hover: #262d40;
+  --color-shell-active: #24344f;
+  --color-shell-active-fg: #b3c8fa;
 }
 
 @layer base {

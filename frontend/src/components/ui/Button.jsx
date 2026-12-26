@@ -33,12 +33,15 @@ const VARIANTS = {
     'dark:border-brand-400 dark:text-brand-400 dark:hover:bg-brand-900/20',
   ghost: 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700',
   /**
-   * On the dark navigation rail (`bg-shell`), which is dark in both themes —
-   * so this carries no `dark:` pair. `ghost` renders a `gray-600` glyph there,
-   * which is all but invisible, and that is how the drawer's close button
-   * spent its life not quite visible on a phone.
+   * On the navigation rail (`bg-shell`).
+   *
+   * It carries no `dark:` pair because it does not need one: the rail's own
+   * tokens flip with the theme, so a glyph painted in `shell-muted` on
+   * `shell-hover` is correct in both. It used to hard-code `text-gray-300`
+   * and a white wash, which was right only while the rail was dark in both
+   * themes and became invisible the moment it was not.
    */
-  shell: 'text-gray-300 hover:bg-white/10 hover:text-white',
+  shell: 'text-shell-muted hover:bg-shell-hover hover:text-shell-fg',
   danger: 'bg-status-danger text-white hover:bg-red-700 active:bg-red-800 shadow-sm',
   success: 'bg-status-ok text-white hover:bg-green-700 active:bg-green-800 shadow-sm',
   /** Reserved for the emergency action. Nothing else should look like this. */

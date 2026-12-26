@@ -11,7 +11,7 @@ import { IconButton } from '../ui/index.js';
  * name describes its state leaves a screen-reader user guessing which way it
  * goes, and this one is announced on every screen in the product.
  */
-export function ThemeToggle({ className }) {
+export function ThemeToggle({ className, variant, size }) {
   const { isDark, toggle } = useTheme();
 
   return (
@@ -19,6 +19,8 @@ export function ThemeToggle({ className }) {
       icon={isDark ? Sun : Moon}
       label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       onClick={toggle}
+      variant={variant}
+      size={size}
       className={className}
     />
   );

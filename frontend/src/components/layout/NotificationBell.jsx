@@ -24,7 +24,7 @@ import { notificationIcon, PRIORITY_CHIP } from '../../modules/notifications/not
  * seeing that something arrived is not the same as having read it, and a badge
  * that clears itself on a stray click is a badge nobody trusts.
  */
-export function NotificationBell({ to = '/notifications', align = 'right' }) {
+export function NotificationBell({ to = '/notifications', align = 'right', buttonClassName }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState(null);
@@ -128,7 +128,17 @@ export function NotificationBell({ to = '/notifications', align = 'right' }) {
         aria-haspopup="true"
         aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
         title="Notifications"
-        className="relative inline-flex size-8 items-center justify-center rounded text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+        className={clsx(
+          'relative inline-flex size-8 items-center justify-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-brand-600',
+          /*
+           * On the rail the caller passes the shell tokens instead. The
+           * default below is written for a page surface and goes all but
+           * invisible on the rail, which is the sort of thing a hard-coded
+           * grey does the moment a surface starts following the theme.
+           */
+          buttonClassName ??
+            'text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200',
+        )}
       >
         <Bell className="size-4" aria-hidden="true" />
         {unread > 0 && (
