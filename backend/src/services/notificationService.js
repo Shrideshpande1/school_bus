@@ -61,14 +61,28 @@ const atTime = (date, timezone = 'Asia/Kolkata') =>
  * read everything a parent might receive in one place.
  */
 function render(event, context, timezone) {
-  const { studentName, busFleetNumber, stopName, occurredAt, detail } = context;
+  const { studentName, stopName, occurredAt, detail } = context;
   const time = occurredAt ? atTime(occurredAt, timezone) : '';
+
+  /*
+   * A missing fleet number must never reach a parent as the word "undefined".
+   *
+   * It did: a caller that knew the trip but not the vehicle produced
+   * "undefined has changed route", which is worse than useless — it reads as
+   * a broken system at the moment a parent most wants to trust one.
+   *
+   * Two forms because these strings are sentences. `Bus` opens one, `bus`
+   * sits inside one, and a single fallback would get one of them wrong.
+   */
+  const Bus = context.busFleetNumber ?? 'The bus';
+  const bus = context.busFleetNumber ?? 'the bus';
+  const busFleetNumber = Bus;
 
   switch (event) {
     case NOTIFICATION_EVENT.STUDENT_BOARDED:
       return {
         title: `${studentName} boarded`,
-        body: `${studentName} boarded ${busFleetNumber}${stopName ? ` at ${stopName}` : ''} at ${time}.`,
+        body: `${studentName} boarded ${bus}${stopName ? ` at ${stopName}` : ''} at ${time}.`,
         category: NOTIFICATION_CATEGORY.TRANSPORT,
         priority: NOTIFICATION_PRIORITY.NORMAL,
       };
@@ -76,7 +90,7 @@ function render(event, context, timezone) {
     case NOTIFICATION_EVENT.STUDENT_OFFBOARDED:
       return {
         title: `${studentName} reached their stop`,
-        body: `${studentName} left ${busFleetNumber}${stopName ? ` at ${stopName}` : ''} at ${time}.`,
+        body: `${studentName} left ${bus}${stopName ? ` at ${stopName}` : ''} at ${time}.`,
         category: NOTIFICATION_CATEGORY.TRANSPORT,
         priority: NOTIFICATION_PRIORITY.NORMAL,
       };
@@ -84,7 +98,7 @@ function render(event, context, timezone) {
     case NOTIFICATION_EVENT.STUDENT_ABSENT:
       return {
         title: `${studentName} was not on the bus`,
-        body: `${studentName} was marked absent for today's ${busFleetNumber} trip at ${time}.`,
+        body: `${studentName} was marked absent for today's ${bus} trip at ${time}.`,
         category: NOTIFICATION_CATEGORY.TRANSPORT,
         // Higher than a boarding: a parent who expected their child aboard
         // needs to know promptly that they were not.
@@ -94,7 +108,7 @@ function render(event, context, timezone) {
     case NOTIFICATION_EVENT.BUS_APPROACHING_STOP:
       return {
         title: `${busFleetNumber} is approaching`,
-        body: `${busFleetNumber} is close to ${stopName}.`,
+        body: `${Bus} is close to ${stopName}.`,
         category: NOTIFICATION_CATEGORY.TRANSPORT,
         priority: NOTIFICATION_PRIORITY.LOW,
       };
@@ -102,7 +116,7 @@ function render(event, context, timezone) {
     case NOTIFICATION_EVENT.TRIP_STARTED:
       return {
         title: `${busFleetNumber} has set off`,
-        body: `${busFleetNumber} started its trip at ${time}.`,
+        body: `${Bus} started its trip at ${time}.`,
         category: NOTIFICATION_CATEGORY.TRANSPORT,
         priority: NOTIFICATION_PRIORITY.LOW,
       };
@@ -110,7 +124,7 @@ function render(event, context, timezone) {
     case NOTIFICATION_EVENT.TRIP_DELAYED:
       return {
         title: `${busFleetNumber} is delayed`,
-        body: `${busFleetNumber} is running about ${detail?.minutes ?? 'a few'} minutes late.`,
+        body: `${Bus} is running about ${detail?.minutes ?? 'a few'} minutes late.`,
         category: NOTIFICATION_CATEGORY.TRANSPORT,
         priority: NOTIFICATION_PRIORITY.NORMAL,
       };
@@ -122,7 +136,7 @@ function render(event, context, timezone) {
     case NOTIFICATION_EVENT.ROUTE_DEVIATION:
       return {
         title: `${busFleetNumber} has changed route`,
-        body: `${busFleetNumber} has temporarily left its usual route. The school is aware.`,
+        body: `${Bus} has temporarily left its usual route. The school is aware.`,
         category: NOTIFICATION_CATEGORY.TRANSPORT,
         priority: NOTIFICATION_PRIORITY.NORMAL,
       };
@@ -130,7 +144,7 @@ function render(event, context, timezone) {
     case NOTIFICATION_EVENT.BUS_BREAKDOWN:
       return {
         title: `${busFleetNumber} has a vehicle problem`,
-        body: `${busFleetNumber} has stopped with a vehicle issue. The school is arranging alternative transport.`,
+        body: `${Bus} has stopped with a vehicle issue. The school is arranging alternative transport.`,
         category: NOTIFICATION_CATEGORY.SAFETY,
         priority: NOTIFICATION_PRIORITY.HIGH,
       };
@@ -330,11 +344,32 @@ export async function deliver(params) {
 
   const rendered = render(event, { ...context, occurredAt }, school.timezone);
 
+  /*
+   * The caller's own words win over the template.
+   *
+   * `render` owns the wording so that a parent never receives a half-typed
+   * sentence and the same event always reads the same way. But some callers
+   * know something the template cannot: `deviationService` sends the reason a
+   * bus left its route, and that sentence is the entire point of the message.
+   *
+   * It was being thrown away. Every named case here built its own title and
+   * body from the context and ignored what the caller passed, so "A route
+   * deviation was explained — breakdown ahead" was delivered as "undefined
+   * has changed route". Only `ANNOUNCEMENT` and the default case honoured a
+   * caller's title, which is why this went unnoticed: the events that carry
+   * their own words mostly fall through to the default.
+   */
+  const copy = {
+    ...rendered,
+    ...(context.title ? { title: context.title } : {}),
+    ...(context.body ? { body: context.body } : {}),
+  };
+
   const docs = [...recipients.values()].map((user) => ({
     schoolId,
     userId: user._id,
     event,
-    ...rendered,
+    ...copy,
     subject: {
       studentId: studentId ?? null,
       studentName: context.studentName,
@@ -383,7 +418,8 @@ export async function deliver(params) {
    * that runs `deliver` is a queue job; a second or two of push fan-out is
    * exactly what it is for.
    */
-  const pushed = await deliverPush(schoolId, created, rendered);
+  /* `copy`, not `rendered`: the push must say what the stored row says. */
+  const pushed = await deliverPush(schoolId, created, copy);
 
   log.info(
     { event, recipients: created.length, pushed: pushed.sent, pushSkipped: pushed.skipped },

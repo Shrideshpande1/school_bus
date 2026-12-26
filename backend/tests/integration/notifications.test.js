@@ -179,6 +179,70 @@ describe('what it says', () => {
     expect(after).toMatch(/BUS-001/);
   });
 
+  /*
+   * Both of these shipped broken and nothing caught them. A parent's inbox
+   * held "undefined has changed route", and the sentence the office actually
+   * wrote was discarded on the way.
+   */
+  it('never says "undefined" when the vehicle is not named', async () => {
+    await deliver(
+      boarding({
+        event: NOTIFICATION_EVENT.ROUTE_DEVIATION,
+        busFleetNumber: undefined,
+        notifyStaff: true,
+      }),
+    );
+
+    const notification = await Notification.findOne({
+      event: NOTIFICATION_EVENT.ROUTE_DEVIATION,
+    }).lean();
+
+    expect(notification.title).not.toMatch(/undefined/);
+    expect(notification.body).not.toMatch(/undefined/);
+    expect(notification.title).toMatch(/The bus has changed route/);
+  });
+
+  it('keeps the vehicle out of a sentence it does not belong in', async () => {
+    await deliver(boarding({ busFleetNumber: undefined }));
+    const notification = await Notification.findOne({}).lean();
+
+    // Mid-sentence, so lower case: "boarded the bus", not "boarded The bus".
+    expect(notification.body).toMatch(/boarded the bus/);
+    expect(notification.body).not.toMatch(/undefined/);
+  });
+
+  /*
+   * `render` owns the wording so a parent never gets a half-typed sentence.
+   * But a caller that knows something the template cannot — why a bus left
+   * its route — must be able to say it, and that text was being thrown away.
+   */
+  it('uses the caller\'s own words when it has some', async () => {
+    await deliver(
+      boarding({
+        event: NOTIFICATION_EVENT.ROUTE_DEVIATION,
+        busFleetNumber: undefined,
+        notifyStaff: true,
+        title: 'A route deviation was explained',
+        body: 'road closed — diverted via Renapur Naka',
+      }),
+    );
+
+    const notification = await Notification.findOne({
+      event: NOTIFICATION_EVENT.ROUTE_DEVIATION,
+    }).lean();
+
+    expect(notification.title).toBe('A route deviation was explained');
+    expect(notification.body).toBe('road closed — diverted via Renapur Naka');
+  });
+
+  it('still uses the template when the caller supplies no words', async () => {
+    await deliver(boarding());
+    const notification = await Notification.findOne({}).lean();
+
+    expect(notification.title).toBe('Aarav Deshpande boarded');
+    expect(notification.body).toMatch(/BUS-001/);
+  });
+
   it('marks an absence as higher priority than a boarding', async () => {
     await deliver(boarding());
     await deliver(boarding({ event: NOTIFICATION_EVENT.STUDENT_ABSENT }));
