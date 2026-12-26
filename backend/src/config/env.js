@@ -116,6 +116,26 @@ const schema = z.object({
    */
   PASSWORD_SCRYPT_COST: int(16, { min: 12, max: 20 }),
 
+  /**
+   * Run the queue workers inside the API process, in production.
+   *
+   * Production splits them on purpose: a notification fan-out — one
+   * announcement, three hundred parents, three hundred push sends — competes
+   * with request handling for the same event loop, and at a hundred schools
+   * that is a product that stalls whenever somebody posts a notice.
+   *
+   * At one school it is milliseconds nobody can perceive, and the split costs
+   * a second always-on instance that a small deployment has no other use for.
+   * Without it nothing is delivered at all: `notify` only queues, so the jobs
+   * pile up in Redis and parents are told nothing — which is a worse failure
+   * than a few slow requests, and a silent one.
+   *
+   * So this is an explicit, reversible trade rather than a default. Turning
+   * it off again and adding the worker service is a configuration change, not
+   * a code change.
+   */
+  RUN_WORKERS_IN_PROCESS: bool(false),
+
   // LOGGING
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   LOG_PRETTY: bool(false),

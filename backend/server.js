@@ -45,17 +45,44 @@ async function start() {
    * school and wrong at a hundred — a notification fan-out competing with
    * request handling for the event loop is exactly what `npm run worker` and
    * docs/DEPLOYMENT.md exist to avoid.
+   *
+   * `RUN_WORKERS_IN_PROCESS` lets a small production deployment make that
+   * trade deliberately. The alternative it exists for is not "slightly slower
+   * requests" but "nothing is ever delivered": `notify` only queues, so a
+   * deployment with no worker anywhere tells parents nothing at all, and
+   * tells nobody that it is not telling them.
    */
-  if (!env.isProduction) {
+  const workersHere = !env.isProduction || env.RUN_WORKERS_IN_PROCESS;
+
+  if (workersHere) {
     startWorkers();
     await scheduleGpsWatch();
   }
 
   server.listen(env.PORT, () => {
     log.info(
-      { port: env.PORT, env: env.NODE_ENV, googleAuth: env.googleEnabled },
+      {
+        port: env.PORT,
+        env: env.NODE_ENV,
+        googleAuth: env.googleEnabled,
+        workersHere,
+      },
       `API listening on http://localhost:${env.PORT}${env.API_PREFIX}`,
     );
+
+    /*
+     * Said out loud, because the failure is silent. A production API with no
+     * worker here and none beside it accepts every boarding and delivers not
+     * one notification, and the only symptom is parents who never hear.
+     */
+    if (env.isProduction && !workersHere) {
+      log.warn(
+        'Queue workers are not running in this process. A separate worker ' +
+          '(node src/jobs/index.js) must be running, or no notification, GPS ' +
+          'alert or expiry job will ever be delivered. ' +
+          'Set RUN_WORKERS_IN_PROCESS=true to run them here instead.',
+      );
+    }
   });
 
   /* Graceful shutdown ---------------------------------------------------- */
