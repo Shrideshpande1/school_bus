@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { api, getAccessToken, unwrap } from '../api/client.js';
+import { api, getAccessToken, unwrap, SOCKET_URL } from '../api/client.js';
 
 /**
  * Recompute staleness locally between updates.
@@ -92,7 +92,7 @@ export function useLiveTracking({ busIds, enabled = true } = {}) {
     const token = getAccessToken();
     if (!token) return undefined;
 
-    const socket = io({
+    const socket = io(SOCKET_URL, {
       path: '/socket.io',
       // The token goes in the handshake, never a query string: query strings
       // end up in proxy logs, and this one can see children's locations.

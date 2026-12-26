@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { api, getAccessToken, unwrap } from '../api/client.js';
+import { api, getAccessToken, unwrap, SOCKET_URL } from '../api/client.js';
 
 export function useLiveNotifications({ onNotification } = {}) {
   const [unread, setUnread] = useState(0);
@@ -38,7 +38,7 @@ export function useLiveNotifications({ onNotification } = {}) {
     const token = getAccessToken();
     if (!token) return undefined;
 
-    const socket = io({ path: '/socket.io', auth: { token }, transports: ['websocket', 'polling'] });
+    const socket = io(SOCKET_URL, { path: '/socket.io', auth: { token }, transports: ['websocket', 'polling'] });
 
     socket.on('connect', refreshCount);
 

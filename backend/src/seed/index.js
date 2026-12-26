@@ -68,7 +68,17 @@ import {
   FEATURED_PARENT,
 } from './demoData.js';
 
-const DEMO_PASSWORD = 'Demo-Password-2026';
+/**
+ * The demo password.
+ *
+ * Fixed and published in CREDENTIALS.md, because the point of the demo tenant
+ * is that anybody can walk through the product without being handed a secret.
+ * `DEMO_PASSWORD` overrides it, which matters the moment the seeded tenant
+ * sits behind a public URL: a published password plus a public repository is
+ * an open front door, and a deployment that wants the demo data without that
+ * door needs a way to say so.
+ */
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'Demo-Password-2026';
 const log = (...args) => console.error(...args);
 
 /** Deterministic pseudo-random, so two runs produce the same school. */

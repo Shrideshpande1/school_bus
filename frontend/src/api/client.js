@@ -22,6 +22,20 @@ import axios from 'axios';
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 export const API_PREFIX = '/api/v1';
 
+/**
+ * Where Socket.IO should connect.
+ *
+ * io() with no URL connects to the page's own origin. That is right in
+ * development, where the dev server proxies /socket.io to the API, and right
+ * behind a single-origin reverse proxy. It is wrong the moment the frontend is
+ * served from somewhere else -- a static host, say -- because the sockets then
+ * dial the static host, which speaks no websocket, and live tracking fails
+ * quietly while every HTTP call keeps working.
+ *
+ * undefined, not '', so socket.io falls back to its own default.
+ */
+export const SOCKET_URL = BASE_URL || undefined;
+
 /** Held in a module variable, deliberately not in storage. */
 let accessToken = null;
 
