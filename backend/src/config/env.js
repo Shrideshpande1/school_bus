@@ -142,8 +142,15 @@ const schema = z.object({
    * seam. The provider is chosen here rather than sniffed at the call site so
    * that a deployment misconfigured to write a child's medical form to a
    * developer's laptop fails at startup instead of at upload.
+   *
+   * `none` is the third option, and it is deliberate rather than a fallback: a
+   * deployment with no object storage yet runs with file upload and download
+   * switched off, and says so on every attempt. It exists because the
+   * alternative people reach for — `disk` on an ephemeral container — loses a
+   * child's medical form silently on the next restart, and a feature that is
+   * visibly unavailable is safer than one that appears to work.
    */
-  STORAGE_DRIVER: z.enum(['disk', 's3']).default('disk'),
+  STORAGE_DRIVER: z.enum(['disk', 's3', 'none']).default('disk'),
   STORAGE_DISK_ROOT: z.string().default('./var/uploads'),
   STORAGE_S3_BUCKET: z.string().optional(),
   STORAGE_S3_REGION: z.string().optional(),
@@ -224,7 +231,9 @@ if (raw.STORAGE_DRIVER === 's3' && !(raw.STORAGE_S3_BUCKET && raw.STORAGE_S3_REG
  * is not something to discover that about later.
  */
 if (raw.NODE_ENV === 'production' && raw.STORAGE_DRIVER === 'disk') {
-  crossChecks.push('STORAGE_DRIVER=disk is not usable in production — set s3.');
+  crossChecks.push(
+    'STORAGE_DRIVER=disk is not usable in production — set s3, or none to run with file storage disabled.',
+  );
 }
 /**
  * A lowered password KDF cost is a test-suite affordance. Outside the test
@@ -275,6 +284,8 @@ export const env = Object.freeze({
   /** Resolved once: everything downstream asks the seam, not the variable. */
   storage: Object.freeze({
     driver: raw.STORAGE_DRIVER,
+    /** False when the deployment has no object storage; callers refuse early. */
+    enabled: raw.STORAGE_DRIVER !== 'none',
     diskRoot: raw.STORAGE_DISK_ROOT,
     bucket: raw.STORAGE_S3_BUCKET,
     region: raw.STORAGE_S3_REGION,

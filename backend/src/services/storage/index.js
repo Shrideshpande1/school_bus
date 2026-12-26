@@ -25,10 +25,11 @@ import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import * as disk from './diskProvider.js';
 import * as s3 from './s3Provider.js';
+import * as none from './noneProvider.js';
 
 const log = logger.child({ module: 'storage' });
 
-const PROVIDERS = { disk, s3 };
+const PROVIDERS = { disk, s3, none };
 
 /** Chosen once at startup. `env` has already refused an impossible combination. */
 const provider = PROVIDERS[env.storage.driver];
@@ -37,7 +38,17 @@ if (!provider) {
   throw new Error(`Unknown STORAGE_DRIVER: ${env.storage.driver}`);
 }
 
-log.info({ driver: env.storage.driver }, 'File storage ready');
+if (env.storage.enabled) {
+  log.info({ driver: env.storage.driver }, 'File storage ready');
+} else {
+  log.warn(
+    'STORAGE_DRIVER=none — file upload and download are disabled. ' +
+      'Set s3 with a bucket to turn them on.',
+  );
+}
+
+/** Whether this deployment can store files at all. Callers may refuse early. */
+export const enabled = env.storage.enabled;
 
 /**
  * What a file may be.
@@ -116,4 +127,14 @@ export const remove = (key) => provider.remove(key);
 
 export const exists = (key) => provider.exists(key);
 
-export default { put, get, stream, remove, exists, newKey, isAllowedType, extensionMatches };
+export default {
+  put,
+  get,
+  stream,
+  remove,
+  exists,
+  newKey,
+  isAllowedType,
+  extensionMatches,
+  enabled,
+};
