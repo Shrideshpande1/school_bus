@@ -40,7 +40,20 @@ import {
 export async function operationsSummary(ctx, principal) {
   const day = toServiceDate();
   const dayEnd = new Date(day.getTime() + 86_400_000);
-  const todayFilter = { schoolId: ctx.schoolId, serviceDate: { $gte: day, $lt: dayEnd } };
+
+  /*
+   * A contractor's dashboard is about their own fleet (`CO-07`). Every count
+   * on this screen was the school's, which told a haulage firm how many buses
+   * their rivals run and how many children the school moves. The fragments
+   * come from `scopeService`, so this screen cannot drift from the rest.
+   */
+  const ownBuses = ctx.scope ? { busId: { $in: ctx.scope.busIds } } : {};
+
+  const todayFilter = {
+    schoolId: ctx.schoolId,
+    serviceDate: { $gte: day, $lt: dayEnd },
+    ...(ctx.scope ? ctx.scope.filterFor('Trip') : {}),
+  };
 
   const [trips, positions, emergencies, deviations, offline, totals] = await Promise.all([
     Trip.find(todayFilter)
@@ -55,6 +68,7 @@ export async function operationsSummary(ctx, principal) {
     EmergencyEvent.find({
       schoolId: ctx.schoolId,
       status: { $in: [INCIDENT_STATUS.OPEN, INCIDENT_STATUS.ACKNOWLEDGED, INCIDENT_STATUS.INVESTIGATING] },
+      ...ownBuses,
     })
       .select('publicId type raisedAt busId studentsOnboard status')
       .populate('busId', 'fleetNumber')
@@ -65,6 +79,7 @@ export async function operationsSummary(ctx, principal) {
     RouteDeviationEvent.find({
       schoolId: ctx.schoolId,
       status: { $in: [DEVIATION_STATUS.DETECTED, DEVIATION_STATUS.ACKNOWLEDGED] },
+      ...ownBuses,
     })
       .select('publicId detectedAt distanceFromRouteMeters busId reason status')
       .populate('busId', 'fleetNumber')
@@ -169,8 +184,32 @@ export async function operationsSummary(ctx, principal) {
   };
 }
 
-/** Enrolment context. Changes rarely; shown last for that reason. */
+/**
+ * Enrolment context. Changes rarely; shown last for that reason.
+ *
+ * A contractor gets the two totals that are theirs — their buses and the
+ * routes they serve — and neither enrolment figure. How many children a school
+ * has is the school's business, and a contractor holds no student permission
+ * anywhere else in the product; this count was the exception.
+ */
 async function countTotals(ctx) {
+  if (ctx.scope) {
+    const [buses, routes] = await Promise.all([
+      Bus.countDocuments({
+        schoolId: ctx.schoolId,
+        status: { $ne: 'RETIRED' },
+        ...ctx.scope.filterFor('Bus'),
+      }),
+      Route.countDocuments({
+        schoolId: ctx.schoolId,
+        isActive: true,
+        ...ctx.scope.filterFor('Route'),
+      }),
+    ]);
+
+    return { buses, students: null, studentsUsingTransport: null, routes };
+  }
+
   const [buses, students, transported, routes] = await Promise.all([
     Bus.countDocuments({ schoolId: ctx.schoolId, status: { $ne: 'RETIRED' } }),
     Student.countDocuments({ schoolId: ctx.schoolId, isActive: true }),

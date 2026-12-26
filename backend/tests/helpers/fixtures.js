@@ -21,17 +21,21 @@ import { SCHOOL_STATUS } from '../../src/constants/domain.js';
 /** Long enough to satisfy the password policy, and obviously fake. */
 export const TEST_PASSWORD = 'Test-Password-2026!';
 
+/**
+ * Connect, and nothing more.
+ *
+ * Dropping the database and rebuilding every index lives in
+ * `tests/globalSetup.js` now. It is a once-per-run job, and doing it in each
+ * file's `beforeAll` cost about twenty seconds a file — most of the
+ * thirty-second hook budget, which at thirty-eight models began timing out
+ * and reporting whole files as skipped rather than failed.
+ *
+ * `resetDb` still clears documents between files; the indexes that `resetDb`
+ * cannot clean are handled once, before any file runs.
+ */
 export async function connectTestDb() {
   if (mongoose.connection.readyState !== 1) await connectDatabase({ retries: 3, delayMs: 500 });
   if (redis.status === 'wait' || redis.status === 'end') await redis.connect();
-
-  /**
-   * Drop and rebuild once per test process. `resetDb` only clears documents, so
-   * without this an index left behind by an earlier version of a schema would
-   * survive and fail inserts in ways that look like application bugs.
-   */
-  await mongoose.connection.dropDatabase();
-  await Promise.all(Object.values(mongoose.models).map((m) => m.syncIndexes()));
 }
 
 export async function closeTestDb() {

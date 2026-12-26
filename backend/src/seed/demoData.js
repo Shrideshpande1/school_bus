@@ -46,10 +46,11 @@ export const CONTRACTORS = [
 ];
 
 /**
- * Eight buses: four from each contractor, matching the brief. Two are
- * school-owned instead, so the ownership model is exercised rather than just
- * declared — a seed where every bus is contracted would never catch a bug in
- * the school-owned branch.
+ * Nine vehicles: four from each contractor, matching the brief, plus two
+ * school-owned and one school-owned minivan. The ownership model is exercised
+ * rather than just declared — a seed where every bus is contracted would never
+ * catch a bug in the school-owned branch — and the van does the same for the
+ * one-person crew mode.
  */
 export const BUSES = [
   { fleetNumber: 'BUS-001', registration: 'MH-24-AB-1001', contractor: 'abc', capacity: 42, make: 'Tata', model: 'LP 909' },
@@ -60,6 +61,14 @@ export const BUSES = [
   { fleetNumber: 'BUS-006', registration: 'MH-24-CD-2006', contractor: 'sharada', capacity: 40, make: 'Ashok Leyland', model: 'Sunshine' },
   { fleetNumber: 'BUS-007', registration: 'MH-24-EF-3007', contractor: null, capacity: 32, make: 'Force', model: 'Traveller' },
   { fleetNumber: 'BUS-008', registration: 'MH-24-EF-3008', contractor: null, capacity: 32, make: 'Force', model: 'Traveller' },
+  /*
+   * The minivan. Sixteen seats, one person aboard, and the reason `crewMode`
+   * exists: on this vehicle the driver owns the student manifest because there
+   * is nobody else to own it. Seeded so that the one-person flow is exercised
+   * by every demo and every run of the simulator, rather than being a branch
+   * nobody walks down.
+   */
+  { fleetNumber: 'VAN-009', registration: 'MH-24-EF-3009', contractor: null, capacity: 16, make: 'Maruti', model: 'Eeco', crewMode: 'DRIVER_ONLY' },
 ];
 
 /**
@@ -175,6 +184,12 @@ export const DRIVERS = [
   { firstName: 'Nitin', lastName: 'Chavan', phone: '+91 90000 10006', contractor: 'sharada', experienceYears: 9 },
   { firstName: 'Santosh', lastName: 'Gaikwad', phone: '+91 90000 10007', contractor: null, experienceYears: 11 },
   { firstName: 'Prakash', lastName: 'Sutar', phone: '+91 90000 10008', contractor: null, experienceYears: 4 },
+  /*
+   * The ninth driver crews the minivan alone, and holds the manifest on it.
+   * Given a login because a one-person vehicle is a flow the demo has to be
+   * able to show end to end, not a sentence in a document.
+   */
+  { firstName: 'Vikram', lastName: 'Salunkhe', phone: '+91 90000 10009', contractor: null, experienceYears: 7, email: 'vikram.salunkhe@xyzschool.test' },
 ];
 
 export const CARETAKERS = [

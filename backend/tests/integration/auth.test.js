@@ -5,7 +5,7 @@
  * protect accounts: rotation, reuse detection, lockout, enumeration resistance
  * and revocation.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { api, base, login, authed, cookieHeader, refreshCookieFrom } from '../helpers/api.js';
 import {
   connectTestDb,
@@ -16,7 +16,9 @@ import {
   models,
 } from '../helpers/fixtures.js';
 import { SECURITY_EVENT, AUDIT_ACTION } from '../../src/constants/domain.js';
+import { hashRefreshToken } from '../../src/models/Session.js';
 import { env } from '../../src/config/env.js';
+import { supportsTransactions } from '../../src/config/db.js';
 
 let fx;
 
@@ -27,6 +29,23 @@ beforeEach(async () => {
   await resetDb();
   fx = await seedTwoSchools();
 });
+
+/**
+ * Push a spent token's rotation far enough into the past that it is outside the
+ * reuse grace window.
+ *
+ * The window exists so two tabs restoring the same session at once are read as
+ * a race rather than a theft, which means a test for theft has to look like
+ * theft: a token replayed long after the legitimate client moved on. Backdating
+ * tests the real clock arithmetic rather than stubbing it away.
+ */
+async function ageOutGrace(refreshToken) {
+  const past = new Date(Date.now() - (env.REFRESH_REUSE_GRACE_SECONDS + 60) * 1000);
+  await models.Session.updateOne(
+    { tokenHash: hashRefreshToken(refreshToken) },
+    { $set: { usedAt: past } },
+  );
+}
 
 describe('POST /auth/login', () => {
   it('signs in with correct credentials and returns an access token', async () => {
@@ -197,9 +216,10 @@ describe('POST /auth/refresh', () => {
     expect(refreshCookieFrom(res)).not.toBe(first);
   });
 
-  it('refuses a refresh token that was already used', async () => {
+  it('refuses a refresh token that was used long enough ago to be stolen', async () => {
     const { refreshToken: first } = await login('admin@alpha.test');
     await api().post(`${base}/auth/refresh`).set('Cookie', cookieHeader(first)).send({});
+    await ageOutGrace(first);
 
     const replay = await api()
       .post(`${base}/auth/refresh`)
@@ -224,7 +244,8 @@ describe('POST /auth/refresh', () => {
       .send({});
     const second = refreshCookieFrom(rotated);
 
-    // An attacker replays the stolen first token.
+    // An attacker replays the stolen first token, long after it was spent.
+    await ageOutGrace(first);
     await api().post(`${base}/auth/refresh`).set('Cookie', cookieHeader(first)).send({});
 
     // The legitimate device's current token is now dead too.
@@ -248,6 +269,287 @@ describe('POST /auth/refresh', () => {
 
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe('TOKEN_INVALID');
+  });
+});
+
+/**
+ * Two tabs, one cookie.
+ *
+ * Strict single-use assumes one client per refresh-token family, and a browser
+ * is not one. Open the app in two tabs, or come back to a tab that wakes
+ * alongside a fresh one, and both exchange the same cookie: one wins the
+ * rotation and the other presents a token spent milliseconds ago. Reading that
+ * as theft revoked the family and signed the user out of a site they were
+ * actively using — the bug these cover.
+ *
+ * The line being drawn is *when*, not *whether*: a race arrives at once, a
+ * thief arrives later.
+ */
+describe('two tabs refreshing at the same time', () => {
+  it('keeps both signed in when the same cookie is exchanged twice at once', async () => {
+    const { refreshToken: shared } = await login('admin@alpha.test');
+
+    // Both tabs restore with the cookie they share. No await between them.
+    const [a, b] = await Promise.all([
+      api().post(`${base}/auth/refresh`).set('Cookie', cookieHeader(shared)).send({}),
+      api().post(`${base}/auth/refresh`).set('Cookie', cookieHeader(shared)).send({}),
+    ]);
+
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+
+    // Each tab holds a token of its own, and each still works afterwards.
+    const tokenA = refreshCookieFrom(a);
+    const tokenB = refreshCookieFrom(b);
+    expect(tokenA).not.toBe(tokenB);
+
+    for (const token of [tokenA, tokenB]) {
+      const next = await api()
+        .post(`${base}/auth/refresh`)
+        .set('Cookie', cookieHeader(token))
+        .send({});
+      expect(next.status).toBe(200);
+    }
+  });
+
+  /**
+   * The race that was invisible.
+   *
+   * Two refreshes arriving inside the gap between reading the session and
+   * saving it both saw an unspent token, so both passed the replay check and
+   * both rotated it. Two live chains in one family, no replay recorded, and the
+   * browser keeping only the last cookie it was handed — so the orphaned chain
+   * signed its tab out for theft the next time it refreshed.
+   *
+   * The test above already asserted both tabs get a token, and it passed
+   * throughout: the fork was silent, which is exactly what made it hard to see.
+   * What distinguishes the fixed code is that the loser now *knows* it lost, so
+   * the race is recorded as one.
+   */
+  /**
+   * The interrupted rotation.
+   *
+   * Retiring the presented token and minting its replacement used to be two
+   * separate writes. When the first landed and the second did not — a dropped
+   * connection, a database that stopped answering — the family was left with
+   * its token spent and nothing live behind it. The client never got a new
+   * cookie, so it still held the old one, and its next refresh was a replay
+   * against a family with no live token. `isToleratedReplay` requires one, by
+   * design, so the replay was recorded as **theft**: CRITICAL, family revoked,
+   * and a user signed out of a site they were sitting in front of.
+   *
+   * This reproduces that state directly rather than trying to kill a database
+   * mid-write: a spent token whose successor does not exist is exactly what an
+   * interrupted rotation leaves behind, however it got there.
+   *
+   * What the fix guarantees is that the state is now unreachable — the two
+   * writes commit together or not at all. The assertion is therefore about the
+   * *successor*: after a rotation, the family always has one.
+   */
+  it('never leaves a family with a spent token and no successor', async () => {
+    const { refreshToken } = await login('admin@alpha.test');
+
+    const rotated = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader(refreshToken))
+      .send({});
+
+    expect(rotated.status).toBe(200);
+
+    const spent = await models.Session.findOne({
+      tokenHash: hashRefreshToken(refreshToken),
+    }).lean();
+
+    expect(spent.usedAt).toBeTruthy();
+    expect(spent.revokedReason).toBe('ROTATED');
+
+    // The half that used to be able to go missing on its own.
+    const successor = await models.Session.findOne({
+      familyId: spent.familyId,
+      usedAt: null,
+      revokedAt: null,
+    }).lean();
+
+    expect(successor).toBeTruthy();
+    expect(successor.previousTokenHash).toBe(spent.tokenHash);
+  });
+
+  /**
+   * The one that fails without the fix.
+   *
+   * The two tests above hold on the old code too, because in the ordinary
+   * case both writes succeed — the defect only appears when the second one
+   * does not. So this breaks it on purpose: mint throws once, exactly as a
+   * dropped connection would.
+   *
+   * Atomically, the spend rolls back with it and the client's token is still
+   * live, so a retry works. Without the transaction the spend stood alone,
+   * and this second call was the replay that got the family revoked for
+   * theft.
+   */
+  it('leaves the presented token usable when minting its replacement fails', async () => {
+    if (!(await supportsTransactions())) {
+      // Without a replica set `inTransaction` runs the writes unwrapped, so
+      // there is no atomicity to assert. Skipping beats a misleading pass.
+      return;
+    }
+
+    const { refreshToken } = await login('admin@alpha.test');
+
+    const create = vi
+      .spyOn(models.Session, 'create')
+      .mockRejectedValueOnce(new Error('connection to 127.0.0.1:27017 timed out'));
+
+    const interrupted = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader(refreshToken))
+      .send({});
+
+    create.mockRestore();
+
+    expect(interrupted.status).toBeGreaterThanOrEqual(500);
+
+    // Nothing was spent, so the client simply tries again — and it works.
+    const retry = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader(refreshToken))
+      .send({});
+
+    expect(retry.status).toBe(200);
+
+    // And nobody was accused of stealing anything.
+    expect(
+      await models.SecurityLog.countDocuments({
+        event: SECURITY_EVENT.REFRESH_REUSE_DETECTED,
+      }),
+    ).toBe(0);
+  });
+
+  /**
+   * And the consequence that made the defect expensive: with the successor in
+   * place, a replay inside the grace window is a race, not a theft.
+   *
+   * This is the shape the dashboard alert had — a replay five seconds after
+   * the token was spent, well inside a thirty-second window, reported as
+   * CRITICAL theft. It could only have been reported that way because the
+   * family had no live token, which is the state the fix removes.
+   */
+  it('forgives a prompt replay instead of calling it theft', async () => {
+    const { refreshToken } = await login('admin@alpha.test');
+
+    await api().post(`${base}/auth/refresh`).set('Cookie', cookieHeader(refreshToken)).send({});
+
+    const replay = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader(refreshToken))
+      .send({});
+
+    expect(replay.status).toBe(200);
+
+    expect(
+      await models.SecurityLog.countDocuments({
+        event: SECURITY_EVENT.REFRESH_REUSE_DETECTED,
+      }),
+    ).toBe(0);
+  });
+
+  it('records a concurrent rotation as a race rather than forking the family silently', async () => {
+    const { refreshToken: shared } = await login('admin@alpha.test');
+
+    const [a, b] = await Promise.all([
+      api().post(`${base}/auth/refresh`).set('Cookie', cookieHeader(shared)).send({}),
+      api().post(`${base}/auth/refresh`).set('Cookie', cookieHeader(shared)).send({}),
+    ]);
+
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+
+    // Exactly one of the two lost the claim, and said so.
+    const tolerated = await models.SecurityLog.find({
+      event: SECURITY_EVENT.REFRESH_RACE_TOLERATED,
+    });
+    expect(tolerated).toHaveLength(1);
+    expect(tolerated[0].severity).toBe('LOW');
+
+    // And nothing was mistaken for theft.
+    expect(
+      await models.SecurityLog.countDocuments({ event: SECURITY_EVENT.REFRESH_REUSE_DETECTED }),
+    ).toBe(0);
+
+    // Only one token was ever spent, so only one rotation happened.
+    const spent = await models.Session.countDocuments({
+      tokenHash: hashRefreshToken(shared),
+      usedAt: { $ne: null },
+    });
+    expect(spent).toBe(1);
+  });
+
+  it('records the race without raising it as an attack', async () => {
+    const { refreshToken: shared } = await login('admin@alpha.test');
+    await api().post(`${base}/auth/refresh`).set('Cookie', cookieHeader(shared)).send({});
+    await api().post(`${base}/auth/refresh`).set('Cookie', cookieHeader(shared)).send({});
+
+    const tolerated = await models.SecurityLog.find({
+      event: SECURITY_EVENT.REFRESH_RACE_TOLERATED,
+    });
+    const alarms = await models.SecurityLog.find({
+      event: SECURITY_EVENT.REFRESH_REUSE_DETECTED,
+    });
+
+    expect(tolerated).toHaveLength(1);
+    expect(tolerated[0].severity).toBe('LOW');
+    expect(alarms).toHaveLength(0);
+  });
+
+  /** The window is a window, not a licence: one token cannot mint sessions forever. */
+  it('stops forgiving the same token after a handful of replays', async () => {
+    const { refreshToken: shared } = await login('admin@alpha.test');
+    await api().post(`${base}/auth/refresh`).set('Cookie', cookieHeader(shared)).send({});
+
+    const statuses = [];
+    for (let i = 0; i < 7; i += 1) {
+      const res = await api()
+        .post(`${base}/auth/refresh`)
+        .set('Cookie', cookieHeader(shared))
+        .send({});
+      statuses.push(res.status);
+    }
+
+    // Five forgiven, then the token is treated as what it now looks like.
+    expect(statuses.slice(0, 5)).toEqual([200, 200, 200, 200, 200]);
+    expect(statuses.slice(5)).toEqual([401, 401]);
+
+    expect(await models.SecurityLog.countDocuments({
+      event: SECURITY_EVENT.REFRESH_RACE_TOLERATED,
+    })).toBe(5);
+    expect(await models.SecurityLog.countDocuments({
+      event: SECURITY_EVENT.REFRESH_REUSE_DETECTED,
+    })).toBeGreaterThanOrEqual(1);
+  });
+
+  /**
+   * The grace must not be a way to undo a sign-out. Tolerance requires a live
+   * token somewhere in the family, and logging out leaves none.
+   */
+  it('does not let a spent token outlive an explicit sign-out', async () => {
+    const { refreshToken: first } = await login('admin@alpha.test');
+    const rotated = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader(first))
+      .send({});
+
+    await api()
+      .post(`${base}/auth/logout`)
+      .set('Cookie', cookieHeader(refreshCookieFrom(rotated)))
+      .send({});
+
+    // Still well inside the grace window, and still refused.
+    const replay = await api()
+      .post(`${base}/auth/refresh`)
+      .set('Cookie', cookieHeader(first))
+      .send({});
+
+    expect(replay.status).toBe(401);
   });
 });
 

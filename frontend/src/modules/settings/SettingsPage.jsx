@@ -17,7 +17,6 @@ import {
   ErrorState,
   Input,
   LoadingState,
-  PageHeader,
 } from '../../components/ui/index.js';
 
 /**
@@ -101,17 +100,13 @@ export function SettingsPage() {
 
   return (
     <form onSubmit={submit} className="space-y-3" noValidate>
-      <PageHeader
-        title="School settings"
-        description={data.publicId}
-        action={
-          editable && (
-            <Button type="submit" icon={Save} loading={save.loading}>
-              Save changes
-            </Button>
-          )
-        }
-      />
+      {editable && (
+        <div className="flex justify-end">
+          <Button type="submit" icon={Save} loading={save.loading}>
+            Save changes
+          </Button>
+        </div>
+      )}
 
       {save.error && (
         <Alert variant="error" correlationId={save.error.correlationId}>

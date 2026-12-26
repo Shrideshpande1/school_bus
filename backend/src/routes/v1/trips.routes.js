@@ -10,7 +10,7 @@ import { z } from 'zod';
 
 import { authenticate } from '../../middleware/authenticate.js';
 import { resolveTenant, requireTenant } from '../../middleware/resolveTenant.js';
-import { authorize, authorizeAny } from '../../middleware/authorize.js';
+import { authorize, authorizeAny, requireOwnChild } from '../../middleware/authorize.js';
 import { validate, objectId, resourceId, clientEventId, coordinates, serviceDate } from '../../middleware/validate.js';
 import { writeLimiter } from '../../middleware/rateLimit.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
@@ -100,11 +100,25 @@ router.post(
       serviceDate: serviceDate.optional(),
       driverId: objectId.nullable().optional(),
       caretakerId: objectId.nullable().optional(),
+      /*
+       * The exception to `SC-27`: an exam shuttle on a day the school is
+       * shut. Refusing outright would make the holiday calendar a trap, and
+       * the refusal already tells the caller to create it anyway — which
+       * until this flag existed on the route there was no way to do. Not a
+       * permission of its own: whoever may create a trip may create this one,
+       * and the audit row records that it was taken.
+       */
+      allowOnHoliday: z.boolean().optional(),
     }),
   }),
-  asyncHandler(async (req, res) =>
-    created(res, await tripService.createTrip(contextFrom(req), req.body, { req })),
-  ),
+  asyncHandler(async (req, res) => {
+    const { allowOnHoliday = false, ...body } = req.body;
+
+    return created(
+      res,
+      await tripService.createTrip(contextFrom(req), body, { req, allowOnHoliday }),
+    );
+  }),
 );
 
 router.post(
@@ -307,10 +321,29 @@ router.post(
   ),
 );
 
+/**
+ * One child's travel history.
+ *
+ * `requireOwnChild` was missing here, and that was a leak rather than an
+ * omission with no consequence. A parent holds `child.transport.view`, so the
+ * `authorizeAny` above admitted them — and `studentHistory` scopes on
+ * `schoolId` alone. Any parent could therefore read **any** child in their
+ * school: every boarding, every stop, every bus, every time, by walking ids.
+ *
+ * `CLAUDE.md` states the rule outright — *never expose a parent to
+ * buses/students outside their authorized relationships* — and `PA-01` is
+ * built on it. The guard already existed and is applied on the student record
+ * itself in `people.routes.js`; it simply was not applied to the child's
+ * movements, which is the more sensitive of the two.
+ *
+ * Staff pass through on `student.view`, bounded by the tenant as everywhere
+ * else.
+ */
 router.get(
   '/students/:id/attendance',
   authorizeAny(P.STUDENT_VIEW, P.CHILD_TRANSPORT_VIEW),
   validate({ params: z.object({ id: resourceId }) }),
+  requireOwnChild((req) => req.params.id),
   asyncHandler(async (req, res) =>
     ok(res, await attendanceService.studentHistory(contextFrom(req), req.params.id)),
   ),

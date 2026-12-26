@@ -26,6 +26,7 @@ import { recordAudit, recordSecurityEvent } from './auditService.js';
 import { redis, keys } from '../config/redis.js';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
+import { inTransaction } from '../utils/transaction.js';
 import { AppError, invalidCredentials } from '../errors/AppError.js';
 import { ERROR_CODES, ERROR_SEVERITY } from '../constants/errorCodes.js';
 import { AUDIT_ACTION, SECURITY_EVENT, USER_STATUS, AUTH_PROVIDER } from '../constants/domain.js';
@@ -115,20 +116,34 @@ const deviceInfoFrom = (req, deviceId) => ({
  * Issue an access token plus a fresh refresh token, recording the session.
  * `familyId` is carried across rotations so a device keeps one identity.
  */
-async function issueSession(user, req, { familyId, previousTokenHash = null, deviceId } = {}) {
+async function issueSession(
+  user,
+  req,
+  { familyId, previousTokenHash = null, deviceId, mongoSession = null } = {},
+) {
   const refreshToken = generateRefreshToken();
   const expiresAt = new Date(Date.now() + env.JWT_REFRESH_TTL_DAYS * 24 * 60 * 60 * 1000);
 
-  const session = await Session.create({
-    userId: user._id,
-    schoolId: user.schoolId ?? null,
-    familyId: familyId ?? generateFamilyId(),
-    tokenHash: hashRefreshToken(refreshToken),
-    previousTokenHash,
-    device: deviceInfoFrom(req, deviceId),
-    ip: req?.ip,
-    expiresAt,
-  });
+  /*
+   * The array form, because that is the only one `create` accepts options on.
+   * `mongoSession` is how a rotation keeps retiring the old token and minting
+   * its replacement in one commit — see `refresh`.
+   */
+  const [session] = await Session.create(
+    [
+      {
+        userId: user._id,
+        schoolId: user.schoolId ?? null,
+        familyId: familyId ?? generateFamilyId(),
+        tokenHash: hashRefreshToken(refreshToken),
+        previousTokenHash,
+        device: deviceInfoFrom(req, deviceId),
+        ip: req?.ip,
+        expiresAt,
+      },
+    ],
+    mongoSession ? { session: mongoSession } : {},
+  );
 
   const accessToken = signAccessToken(user, { sessionId: session._id });
 
@@ -386,6 +401,52 @@ export async function loginWithGoogle({ credential, schoolSlug, deviceId }, req)
 /* Refresh with rotation and reuse detection                                  */
 /* -------------------------------------------------------------------------- */
 
+/** At most this many racing tabs are forgiven per spent token. */
+const MAX_TOLERATED_REPLAYS = 5;
+
+/**
+ * Is this replay of a spent refresh token a race rather than a theft?
+ *
+ * Strict single-use assumes one client per family, and a browser is not one:
+ * open two tabs, or leave and come back to a tab that wakes alongside a fresh
+ * one, and both restore the same session from the same cookie. One wins the
+ * rotation; the other presents a token that was spent milliseconds ago. Treating
+ * that as theft revokes the family and signs the user out of a site they are
+ * sitting in front of — which is the bug this answers.
+ *
+ * Three conditions, all required:
+ *
+ *  - the token was spent within the grace window. A thief exfiltrates and uses
+ *    it later than this, so detection keeps its teeth where it matters;
+ *  - the family still has a live token. After a sign-out or an earlier reuse
+ *    detection there is none, so neither can be undone by a stale replay;
+ *  - this token has not already been forgiven too often, claimed atomically so
+ *    a burst cannot slip past the cap.
+ *
+ * A tolerated replay mints a *sibling* session in the same family and leaves the
+ * winner's token alone. Rotating the winner's session instead would spend a
+ * token its tab is still holding, and the logout would simply arrive later.
+ */
+async function isToleratedReplay(session) {
+  const graceMs = env.REFRESH_REUSE_GRACE_SECONDS * 1000;
+  if (graceMs === 0) return false;
+  if (Date.now() - session.usedAt.getTime() > graceMs) return false;
+
+  const live = await Session.exists({
+    familyId: session.familyId,
+    usedAt: null,
+    revokedAt: null,
+    expiresAt: { $gt: new Date() },
+  });
+  if (!live) return false;
+
+  const claimed = await Session.findOneAndUpdate(
+    { _id: session._id, replayCount: { $lt: MAX_TOLERATED_REPLAYS } },
+    { $inc: { replayCount: 1 } },
+  );
+  return Boolean(claimed);
+}
+
 /**
  * Exchange a refresh token for a new pair.
  *
@@ -410,7 +471,9 @@ export async function refresh({ refreshToken, deviceId }, req) {
     throw new AppError(ERROR_CODES.TOKEN_INVALID, 'Your session is no longer valid.');
   }
 
-  if (session.usedAt) {
+  const replayed = Boolean(session.usedAt);
+
+  if (replayed && !(await isToleratedReplay(session))) {
     await revokeFamily(session.familyId, 'REUSE_DETECTED');
     await recordSecurityEvent({
       event: SECURITY_EVENT.REFRESH_REUSE_DETECTED,
@@ -426,7 +489,26 @@ export async function refresh({ refreshToken, deviceId }, req) {
     );
   }
 
-  if (session.revokedAt || session.expiresAt <= new Date()) {
+  if (replayed) {
+    // Recorded, not alarming: worth seeing if it ever becomes constant, which
+    // would mean the client is refreshing in a loop rather than racing once.
+    await recordSecurityEvent({
+      event: SECURITY_EVENT.REFRESH_RACE_TOLERATED,
+      severity: ERROR_SEVERITY.LOW,
+      req,
+      userId: session.userId,
+      schoolId: session.schoolId,
+      detail: { familyId: session.familyId, spentAt: session.usedAt },
+    });
+  }
+
+  /*
+   * A token retired by its own rotation carries `revokedAt` with reason
+   * ROTATED, so a tolerated replay has to be read past it. Any other reason —
+   * a sign-out, an earlier reuse detection, a password change — still refuses.
+   */
+  const revoked = replayed ? session.revokedReason !== 'ROTATED' : Boolean(session.revokedAt);
+  if (revoked || session.expiresAt <= new Date()) {
     throw new AppError(ERROR_CODES.SESSION_REVOKED, 'Your session has ended. Please sign in again.');
   }
 
@@ -442,17 +524,106 @@ export async function refresh({ refreshToken, deviceId }, req) {
     throw new AppError(ERROR_CODES.ACCOUNT_INACTIVE, 'This account is not active.');
   }
 
-  // Retire the presented token before minting its replacement.
-  session.usedAt = new Date();
-  session.revokedAt = new Date();
-  session.revokedReason = 'ROTATED';
-  await session.save();
+  /*
+   * Retire the presented token before minting its replacement. A replayed one
+   * is already retired, and re-stamping it would slide the grace window forward
+   * on every replay, which is the one thing the window must not do.
+   *
+   * The claim is conditional on `usedAt` still being null, and that condition
+   * is the whole point. Reading the session and then saving it is a
+   * read-modify-write across two round trips: two refreshes arriving inside
+   * that gap both saw an unspent token, both passed the `replayed` check above,
+   * and both rotated it — forking the family into two live chains. The browser
+   * keeps only the last cookie it was handed, so the other chain was orphaned
+   * on the spot, and whichever tab still held it was signed out for theft the
+   * next time it refreshed. That is a legitimate user being logged out of a
+   * site they are sitting in front of, which is precisely what the grace window
+   * exists to prevent — it just never got the chance, because nothing was ever
+   * recorded as a replay.
+   *
+   * Losing this claim is therefore a race, not a theft, and is always
+   * forgiven: we read `usedAt` as null microseconds ago, so the token was live
+   * when this request presented it. A stolen token is spent long before it is
+   * replayed, so it arrives with `usedAt` already set and goes down the strict
+   * path above with its teeth intact.
+   */
+  let lostRotationRace = false;
 
-  const tokens = await issueSession(user, req, {
-    familyId: session.familyId,
-    previousTokenHash: tokenHash,
-    deviceId: deviceId ?? session.device?.deviceId,
+  /*
+   * Retiring the old token and minting its replacement are **one commit**.
+   *
+   * They used to be two writes. If the first succeeded and the second did not
+   * — a dropped connection, a database that stopped answering for nine
+   * seconds, which is a thing that happens — the family was left with its
+   * token spent and no successor. The client never received a new cookie, so
+   * it still held the old one, and its next refresh was a replay against a
+   * family with nothing live in it. `isToleratedReplay` requires a live
+   * token, by design, so that replay was recorded as **theft**: a CRITICAL
+   * security event, the whole family revoked, and a user signed out of a site
+   * they were sitting in front of. An outage three seconds earlier became an
+   * alert saying somebody had stolen a token.
+   *
+   * Atomically, there are only two outcomes and both are safe. Either both
+   * writes land — and a replay inside the grace window finds the live
+   * successor and is forgiven — or neither does, the presented token is still
+   * valid, and the client's retry simply works.
+   */
+  const tokens = await inTransaction(async (mongoSession) => {
+    if (!replayed) {
+      const now = new Date();
+
+      /*
+       * `revokedAt: null` as well, so a sign-out landing in the same instant
+       * wins. Claiming on `usedAt` alone would let a refresh already in flight
+       * mint a successor out of a session the user had just ended, and a logout
+       * that does not log the user out is the worse of the two failures.
+       */
+      const claimed = await Session.findOneAndUpdate(
+        { _id: session._id, usedAt: null, revokedAt: null },
+        { $set: { usedAt: now, revokedAt: now, revokedReason: 'ROTATED' } },
+        mongoSession ? { session: mongoSession } : {},
+      );
+
+      if (!claimed) {
+        // Losing the claim means someone else got there first. Which of the two
+        // it was decides whether this is a race to forgive or an ended session.
+        const current = await Session.findById(session._id)
+          .select('usedAt revokedReason')
+          .lean();
+
+        if (current && !current.usedAt) {
+          throw new AppError(
+            ERROR_CODES.SESSION_REVOKED,
+            'Your session has ended. Please sign in again.',
+          );
+        }
+
+        lostRotationRace = true;
+      }
+    }
+
+    return issueSession(user, req, {
+      familyId: session.familyId,
+      previousTokenHash: tokenHash,
+      deviceId: deviceId ?? session.device?.deviceId,
+      mongoSession,
+    });
   });
+
+  /*
+   * Outside the commit: it is an observation about what happened, not part of
+   * what happened, and a log write must never be able to roll back a rotation.
+   */
+  if (lostRotationRace) {
+    await recordSecurityEvent({
+      event: SECURITY_EVENT.REFRESH_RACE_TOLERATED,
+      severity: ERROR_SEVERITY.LOW,
+      req,
+      userId: session.userId,
+      schoolId: session.schoolId,
+      detail: { familyId: session.familyId, reason: 'concurrent rotation' },
+    });
+  }
 
   const school = user.schoolId ? await School.findById(user.schoolId) : null;
   return { ...tokens, user: publicUser(user, school) };

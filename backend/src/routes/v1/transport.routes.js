@@ -42,7 +42,16 @@ router.use(authenticate, resolveTenant, requireTenant);
 router.get(
   '/routes',
   authorize(P.ROUTE_VIEW),
-  validate({ query: paginationQuery.extend({ isActive: z.coerce.boolean().optional(), area: z.string().max(120).optional() }) }),
+  // `z.enum`, not `z.coerce.boolean()`: coercion reads any non-empty string as
+  // true, so `?isActive=false` asked for inactive routes and was handed active
+  // ones. `validate` replaces `req.query` with what it parsed, so the service
+  // never saw the original.
+  validate({
+    query: paginationQuery.extend({
+      isActive: z.enum(['true', 'false']).optional(),
+      area: z.string().max(120).optional(),
+    }),
+  }),
   asyncHandler(async (req, res) => {
     const { items, total, page: pageNo, limit } = await routeService.listRoutes(contextFrom(req), req.query);
     return page(res, items, { total, page: pageNo, limit });

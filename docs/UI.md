@@ -83,6 +83,41 @@ second half, closing drops a keyboard user at the top of the page), and a
 *counted* scroll lock, because drawers stack and the last to unmount must not
 unlock the page while another is open.
 
+## Navigation
+
+**A left rail, grouped, with each group a dropdown.** Logo and portal name at
+the top, a rule under them, then the groups the route table already declares.
+`components/layout/SideNav.jsx` is the only implementation: the fixed rail on a
+wide screen and the drawer that replaces it on a narrow one are the same
+component, because a second copy is how the two drift apart. That is not
+hypothetical — while the desk portals ran their links across the top, the row
+and the phone drawer were written twice and only the drawer kept the groups.
+
+The desk portals ran **across the top** until this change, on the argument that
+a transport desk is about the content: a fleet table is wide, a live map wants
+every pixel, and a rail spends a seventh of the screen on links somebody learns
+in a day. That argument was right at six links and wrong at seventeen — the row
+had to scroll sideways behind two chevrons, so the navigation was taking the
+width *and* hiding itself. A rail costs a fixed 256px instead of a scroll and
+still leaves `max-w-[1400px]` of content beside it on the 1360px screens these
+portals are used on.
+
+| | |
+|---|---|
+| **Groups** | Open by default. A collapsed group is a choice the viewer made, kept in `localStorage` (`navGroups.js`), never a state they must undo each visit |
+| **The current page** | Its group opens whatever the preference says — arriving somewhere whose own entry is hidden loses the viewer's place |
+| **Flat lists** | A section with no `label` renders without a dropdown. Eight destinations do not need grouping, and a dropdown over a list that short only hides it |
+| **Breakpoint** | Rail from `lg`; below that the same component is a drawer (desk) or the bottom bar stays (parent) |
+| **Sign out** | At the foot of the rail, and in the header only where there is no rail. Exactly one is rendered at any width |
+
+**The crew keeps bottom navigation.** Four destinations, within thumb reach, on
+a moving bus — the same `CLAUDE.md` constraint that gives `/crew/*` its large
+targets. A rail is a desk pattern and `CrewLayout` is not a desk.
+
+**The parent keeps bottom navigation below `lg`.** Most parents open this on a
+phone, twice a day, to answer one question. The rail is what a parent on a
+laptop gets instead of the eight-link row that used to run across the header.
+
 ## Tables
 
 **One container, four bands.** A list is one object, and its controls belong to

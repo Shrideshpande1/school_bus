@@ -23,6 +23,27 @@ const headed = process.argv.includes('--headed');
 const outIndex = process.argv.indexOf('--out');
 const outDir = resolve(outIndex > -1 ? process.argv[outIndex + 1] : 'screenshots');
 
+
+/**
+ * What screen are we on?
+ *
+ * The page heading used to answer this, until the list screens lost theirs —
+ * they only repeated the navigation item directly above them. The active nav
+ * item is the better signal anyway: it proves the route resolved *and* that
+ * the chrome agrees with it. Falls back to a heading for the screens that
+ * still carry one (the password gate, a crew screen, a record detail).
+ */
+async function screenLabel(page) {
+  // Scoped to the navigation: the profile chip is a NavLink too, and on
+  // `/profile` it is also `aria-current`, which made the "screen" read as the
+  // signed-in user's name.
+  for (const selector of ['nav [aria-current="page"]', '[aria-current="page"]', 'h1']) {
+    const el = page.locator(selector).first();
+    if ((await el.count()) > 0) return ((await el.textContent()) ?? '').trim();
+  }
+  return '';
+}
+
 const problems = [];
 const steps = [];
 
@@ -80,8 +101,10 @@ async function main() {
         .waitForFunction(
           () => {
             const main = document.querySelector('#main') ?? document.body;
-            const stillLoading = /Loading/i.test(main.innerText ?? '');
-            return Boolean(main.querySelector('h1')) && !stillLoading;
+            const text = main.innerText ?? '';
+            const stillLoading = /Loading/i.test(text);
+            // Enough text to be a screen rather than a spinner or a bare frame.
+            return text.trim().length > 40 && !stillLoading;
           },
           { timeout: 15_000 },
         )
@@ -121,10 +144,10 @@ async function main() {
     log(`\nOpening ${label}…`);
     await page.goto(`${APP}${path}`, { waitUntil: 'networkidle' });
 
-    // The heading proves the route resolved and the component mounted.
-    const heading = await page.getByRole('heading', { level: 1 }).first().textContent();
-    log(`  heading: ${heading}`);
-    if (!heading?.trim()) problems.push(`${label}: no page heading rendered`);
+    // Proves the route resolved and the component mounted.
+    const screen = await screenLabel(page);
+    log(`  screen: ${screen}`);
+    if (!screen) problems.push(`${label}: the screen did not identify itself`);
 
     await shot(name);
   }

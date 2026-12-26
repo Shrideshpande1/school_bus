@@ -29,6 +29,27 @@ const headed = process.argv.includes('--headed');
 const outIndex = process.argv.indexOf('--out');
 const outDir = resolve(outIndex > -1 ? process.argv[outIndex + 1] : 'screenshots/onboarding');
 
+
+/**
+ * What screen are we on?
+ *
+ * The page heading used to answer this, until the list screens lost theirs —
+ * they only repeated the navigation item directly above them. The active nav
+ * item is the better signal anyway: it proves the route resolved *and* that
+ * the chrome agrees with it. Falls back to a heading for the screens that
+ * still carry one (the password gate, a crew screen, a record detail).
+ */
+async function screenLabel(page) {
+  // Scoped to the navigation: the profile chip is a NavLink too, and on
+  // `/profile` it is also `aria-current`, which made the "screen" read as the
+  // signed-in user's name.
+  for (const selector of ['nav [aria-current="page"]', '[aria-current="page"]', 'h1']) {
+    const el = page.locator(selector).first();
+    if ((await el.count()) > 0) return ((await el.textContent()) ?? '').trim();
+  }
+  return '';
+}
+
 const problems = [];
 const steps = [];
 const log = (...args) => console.log(...args);
@@ -65,7 +86,13 @@ async function main() {
 
   const shot = async (name) => {
     await page
-      .waitForFunction(() => document.querySelector('h1') !== null, { timeout: 15_000 })
+      .waitForFunction(
+        () => {
+          const main = document.querySelector('#main') ?? document.body;
+          return (main.innerText ?? '').trim().length > 40;
+        },
+        { timeout: 15_000 },
+      )
       .catch(() => problems.push(`${name}: the screen did not finish rendering`));
     await page.screenshot({ path: resolve(outDir, `${name}.png`), fullPage: true });
     steps.push(name);
@@ -216,9 +243,11 @@ async function main() {
   await signIn(HEAD_EMAIL, CHOSEN_PASSWORD);
   await page.waitForTimeout(1000);
 
-  const afterChange = await page.getByRole('heading', { level: 1 }).first().textContent();
+  // Past the gate the admin lands on the dashboard, which carries no heading
+  // of its own — the navigation says where you are.
+  const afterChange = await screenLabel(page);
   log(`  signed in with the new password: ${afterChange}`);
-  if (/choose your password/i.test(afterChange ?? '')) {
+  if (/choose your password/i.test(afterChange)) {
     problems.push('onboarding: the gate did not clear after the password was changed');
   }
   await shot('04-admin-dashboard');
@@ -262,7 +291,7 @@ async function main() {
   log('\n4. Signing in as the parent…');
   await signIn(PARENT_EMAIL, parentPassword);
 
-  const parentHeading = await page.getByRole('heading', { level: 1 }).first().textContent();
+  const parentHeading = await screenLabel(page);
   log(`  landed on: ${parentHeading}`);
   if (!/choose your password/i.test(parentHeading ?? '')) {
     problems.push('onboarding: the new parent was not asked to change their password');
@@ -277,7 +306,7 @@ async function main() {
   await signIn(PARENT_EMAIL, CHOSEN_PASSWORD);
   await page.waitForTimeout(1000);
 
-  const parentLanded = await page.getByRole('heading', { level: 1 }).first().textContent();
+  const parentLanded = await screenLabel(page);
   log(`  signed in with the new password: ${parentLanded}`);
   if (/choose your password/i.test(parentLanded ?? '')) {
     problems.push('onboarding: the parent gate did not clear');

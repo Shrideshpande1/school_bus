@@ -251,13 +251,26 @@ describe('role boundaries', () => {
   /**
    * The driver must not be doing manifest work while driving — that separation
    * is a safety requirement, not an organisational preference.
+   *
+   * It is no longer expressed as a missing permission. A driver holds the four
+   * attendance permissions so that a one-person minivan can record boarding at
+   * all; which trips they may use them on is decided by the trip's frozen
+   * `crewMode`, in `services/crewAuthority.js`, and asserted in
+   * `tests/integration/crewMode.test.js`. The separation is enforced where the
+   * trip is known, because that is the only place the question can be answered
+   * — the same shape as `crew.message.send`, which every crew member holds and
+   * which grants nothing off their own trip.
    */
-  it('does not let a driver record student attendance', () => {
+  it('lets a driver hold attendance permissions, which the trip then gates', () => {
     const driver = effectivePermissions(fx.driverA);
 
-    expect(driver.has(PERMISSIONS.STUDENT_BOARD)).toBe(false);
-    expect(driver.has(PERMISSIONS.STUDENT_OFFBOARD)).toBe(false);
+    expect(driver.has(PERMISSIONS.STUDENT_BOARD)).toBe(true);
+    expect(driver.has(PERMISSIONS.STUDENT_OFFBOARD)).toBe(true);
     expect(driver.has(PERMISSIONS.TRIP_START)).toBe(true);
+
+    // Still not the office: holding the manifest does not make them an admin.
+    expect(driver.has(PERMISSIONS.STUDENT_VIEW)).toBe(false);
+    expect(driver.has(PERMISSIONS.STUDENT_UPDATE)).toBe(false);
   });
 
   it('lets a caretaker record attendance', () => {

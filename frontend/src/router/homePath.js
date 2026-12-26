@@ -13,7 +13,17 @@ import { ROLES } from '../constants/roles.js';
 
 const HOME_BY_ROLE = Object.freeze({
   [ROLES.SYSTEM_ADMIN]: '/platform',
-  [ROLES.SCHOOL_ADMIN]: '/dashboard',
+  /*
+   * The chart, not the dashboard. A school administrator's day starts with the
+   * structure — who the firms are, which bus has no driver, which class has
+   * nobody attached to a child — and the chart is the only screen that shows
+   * all of it and lets them fix it in place.
+   *
+   * A transport manager stays on the dashboard deliberately: they hold almost
+   * none of the create permissions, so the tree would be a read-only picture
+   * to them, and today's trips are what they actually open the product for.
+   */
+  [ROLES.SCHOOL_ADMIN]: '/org-chart',
   [ROLES.TRANSPORT_MANAGER]: '/dashboard',
   [ROLES.CONTRACTOR_ADMIN]: '/dashboard',
   [ROLES.DRIVER]: '/crew',

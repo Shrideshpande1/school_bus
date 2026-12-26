@@ -53,6 +53,17 @@ const sessionSchema = new Schema(
     /** Set when this token is rotated away. A used token must never work again. */
     usedAt: { type: Date, default: null },
 
+    /**
+     * How many times this spent token has been forgiven as a race.
+     *
+     * Two tabs waking together present the same cookie, and the slower one
+     * arrives holding a token the faster one has already rotated. Forgiving
+     * that is what keeps the user signed in; forgiving it without limit would
+     * turn one captured token into an unlimited session mint, so the grace
+     * window is bounded by a count as well as by time.
+     */
+    replayCount: { type: Number, default: 0, min: 0 },
+
     revokedAt: { type: Date, default: null },
     revokedReason: {
       type: String,
@@ -66,7 +77,7 @@ const sessionSchema = new Schema(
 /** Expired sessions are swept by MongoDB rather than a cron job. */
 sessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 sessionSchema.index({ userId: 1, revokedAt: 1 });
-sessionSchema.index({ familyId: 1, usedAt: 1 });
+sessionSchema.index({ familyId: 1, usedAt: 1, revokedAt: 1 });
 
 sessionSchema.virtual('isActive').get(function isActive() {
   return !this.revokedAt && !this.usedAt && this.expiresAt > new Date();

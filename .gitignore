@@ -7,6 +7,9 @@ node_modules/
 .env
 .env.local
 .env.*.local
+# Any other spelling of a real env file — backups and per-provider copies hold
+# live credentials and must never reach a commit.
+.env.*
 !.env.example
 
 # Build output
@@ -40,6 +43,9 @@ docker/data/
 uploads/
 tmp/
 screenshots/
+
+# A browser driver's or a test run's console output, when told to write to a file.
+*-run.log
 
 # Vite writes these while the dev server reloads its config.
 vite.config.js.timestamp-*

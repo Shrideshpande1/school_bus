@@ -122,7 +122,40 @@ const schoolAdminPermissions = [
   P.EMERGENCY_CREATE,
   P.EMERGENCY_RESOLVE,
   P.NOTIFICATION_VIEW,
+  P.ANNOUNCEMENT_VIEW,
+  P.ANNOUNCEMENT_CREATE,
+  P.ANNOUNCEMENT_UPDATE,
+  P.ANNOUNCEMENT_PUBLISH,
+  P.TIMETABLE_VIEW,
+  P.TIMETABLE_PUBLISH,
+  P.EVENT_VIEW,
+  P.EVENT_MANAGE,
+  P.HOLIDAY_MANAGE,
+  P.COMPLAINT_VIEW,
+  P.COMPLAINT_RESPOND,
+  P.COMPLAINT_MANAGE,
+  P.FILE_VIEW,
+  P.FILE_UPLOAD,
+  P.FILE_MANAGE,
+  P.CREW_MESSAGE_VIEW,
+  /*
+   * `SC-19`. View, never manage: a school sees what it is on, what it is
+   * using and what it owes. Selling is the platform's act, and a tenant that
+   * could edit its own limits would not have limits.
+   */
+  P.SUBSCRIPTION_VIEW,
+  /*
+   * `SA-24`, `SA-25`. The two billing verbs a tenant does hold, and neither
+   * of them changes what the school may use: asking to be put on a package
+   * raises a question, and declaring a transfer records a claim. The platform
+   * answers both. `payment.confirm` is deliberately absent — see
+   * `ESCALATING_PERMISSIONS`.
+   */
+  P.SUBSCRIPTION_REQUEST,
+  P.PAYMENT_VIEW,
+  P.PAYMENT_DECLARE,
   P.REPORTS_VIEW,
+  P.ORG_CHART_VIEW,
   P.AUDIT_VIEW,
 ];
 
@@ -138,11 +171,13 @@ export const ROLE_PERMISSIONS = Object.freeze({
       P.SCHOOL_CREATE,
       P.SCHOOL_SUSPEND,
       P.PLATFORM_ANALYTICS_VIEW,
+      P.PLATFORM_BROADCAST,
       P.ERROR_LOGS_VIEW,
       P.SECURITY_LOGS_VIEW,
       P.SYSTEM_SETTINGS_MANAGE,
       P.SUBSCRIPTION_VIEW,
       P.SUBSCRIPTION_MANAGE,
+      P.PAYMENT_CONFIRM,
       P.CROSS_TENANT_ACCESS,
     ]),
   ]),
@@ -187,12 +222,39 @@ export const ROLE_PERMISSIONS = Object.freeze({
       P.EMERGENCY_VIEW,
       P.EMERGENCY_RESOLVE,
       P.NOTIFICATION_VIEW,
+      P.ANNOUNCEMENT_VIEW,
+      P.ANNOUNCEMENT_CREATE,
+      P.ANNOUNCEMENT_UPDATE,
+      P.ANNOUNCEMENT_PUBLISH,
+      P.TIMETABLE_VIEW,
+      P.EVENT_VIEW,
+      P.HOLIDAY_MANAGE,
+      /*
+       * A complaint about rash driving or a missed stop is transport's to
+       * answer, so the desk that runs the buses can read and reply. Assigning
+       * and closing stay with `COMPLAINT_MANAGE`, which is the school
+       * administrator's — the same split as announcements, where this role
+       * publishes but does not own the audience rules.
+       */
+      P.COMPLAINT_VIEW,
+      P.COMPLAINT_RESPOND,
+      P.FILE_VIEW,
+      P.FILE_UPLOAD,
+      P.CREW_MESSAGE_VIEW,
       P.REPORTS_VIEW,
+      P.ORG_CHART_VIEW,
     ]),
   ]),
 
   // Scoped to their own contractor by relationship checks, not by role alone.
   [ROLES.CONTRACTOR_ADMIN]: Object.freeze([
+    /*
+     * `CO-04`. A contractor keeps their own vehicles' papers current. The
+     * scope seam narrows which rows they can reach; the permission only says
+     * they may reach any.
+     */
+    P.FILE_VIEW,
+    P.FILE_UPLOAD,
     P.CONTRACTOR_VIEW,
     P.BUS_VIEW,
     P.BUS_UPDATE,
@@ -212,10 +274,13 @@ export const ROLE_PERMISSIONS = Object.freeze({
     P.INCIDENT_VIEW,
     P.INCIDENT_CREATE,
     P.NOTIFICATION_VIEW,
+    P.ANNOUNCEMENT_VIEW,
+    P.ANNOUNCEMENT_ACKNOWLEDGE,
+    P.EVENT_VIEW,
+    P.ORG_CHART_VIEW,
   ]),
 
-  // Operates the vehicle. Deliberately cannot touch student attendance:
-  // the driver must not be doing manifest work while driving.
+  // Operates the vehicle.
   [ROLES.DRIVER]: Object.freeze([
     P.TRIP_VIEW,
     P.TRIP_START,
@@ -224,12 +289,44 @@ export const ROLE_PERMISSIONS = Object.freeze({
     P.STOP_VIEW,
     P.BUS_VIEW,
     P.CHECKLIST_SUBMIT,
+    /*
+     * The manifest, but only on a bus that carries nobody else.
+     *
+     * A driver on a two-crew bus must not be doing manifest work while
+     * driving, and that has not changed. What changed is the admission that
+     * plenty of school transport is a fifteen-seat van with one person aboard:
+     * for those runs the old rule left the manifest owned by nobody, so the
+     * children on the smallest vehicles were the ones nothing was recorded
+     * about.
+     *
+     * Holding these four grants nothing on its own, in the same way
+     * `crew.message.send` does not. `assertMayWorkManifest` in
+     * `services/crewAuthority.js` admits a driver only on a trip whose frozen
+     * `crewMode` is `DRIVER_ONLY` and only when they are that trip's driver;
+     * on any other trip the service refuses, which is the rule above, enforced
+     * where the trip is actually known.
+     */
+    P.MANIFEST_VIEW,
+    P.STUDENT_BOARD,
+    P.STUDENT_OFFBOARD,
+    P.STUDENT_MARK_ABSENT,
     P.TRACKING_PUBLISH,
     P.LIVE_LOCATION_VIEW,
     P.INCIDENT_CREATE,
     P.ROUTE_DEVIATION_CREATE,
     P.EMERGENCY_CREATE,
+    /*
+     * `CA-08`. Not "may contact a parent" — may send a message *about this
+     * trip*, to an audience the manifest decides. The service refuses any
+     * trip they are not the crew of, so holding this grants nothing on its
+     * own.
+     */
+    P.CREW_MESSAGE_SEND,
+    P.CREW_MESSAGE_VIEW,
     P.NOTIFICATION_VIEW,
+    P.ANNOUNCEMENT_VIEW,
+    P.ANNOUNCEMENT_ACKNOWLEDGE,
+    P.EVENT_VIEW,
   ]),
 
   // Owns the student manifest.
@@ -249,25 +346,61 @@ export const ROLE_PERMISSIONS = Object.freeze({
     P.INCIDENT_CREATE,
     P.ROUTE_DEVIATION_CREATE,
     P.EMERGENCY_CREATE,
+    /*
+     * `CA-08`. Not "may contact a parent" — may send a message *about this
+     * trip*, to an audience the manifest decides. The service refuses any
+     * trip they are not the crew of, so holding this grants nothing on its
+     * own.
+     */
+    P.CREW_MESSAGE_SEND,
+    P.CREW_MESSAGE_VIEW,
     P.NOTIFICATION_VIEW,
+    P.ANNOUNCEMENT_VIEW,
+    P.ANNOUNCEMENT_ACKNOWLEDGE,
+    P.EVENT_VIEW,
   ]),
 
   // Their own classes only.
   [ROLES.TEACHER]: Object.freeze([
+    P.TIMETABLE_VIEW,
+    P.TIMETABLE_PUBLISH,
+    /*
+     * `TE-07`. A teacher answers what was addressed to them and sees nothing
+     * else — the narrowing is by recipient inside the service, the same shape
+     * as `classScopeFor`. No `COMPLAINT_MANAGE`: assigning and closing belong
+     * to the office that owns the queue.
+     */
+    P.COMPLAINT_VIEW,
+    P.COMPLAINT_RESPOND,
+    P.FILE_VIEW,
     P.CLASS_VIEW,
     P.STUDENT_VIEW,
     P.MANIFEST_VIEW,
     P.NOTIFICATION_VIEW,
+    P.ANNOUNCEMENT_VIEW,
+    P.ANNOUNCEMENT_ACKNOWLEDGE,
+    P.EVENT_VIEW,
   ]),
 
   // Their own children only. Relationship checks do the real work.
   [ROLES.PARENT]: Object.freeze([
+    P.TIMETABLE_VIEW,
+    // `PA-09`. Raising one and reading their own thread; `complaint.respond`
+    // is for the staff side, a parent replies on their own thread by right.
+    P.COMPLAINT_VIEW,
+    P.COMPLAINT_CREATE,
+    // `PA-12`. Reading is all: the narrowing to their own children is the
+    // service's job, not this list's.
+    P.FILE_VIEW,
     P.CHILD_VIEW,
     P.CHILD_TRANSPORT_VIEW,
     P.LIVE_LOCATION_VIEW,
     P.ROUTE_VIEW,
     P.STOP_VIEW,
     P.NOTIFICATION_VIEW,
+    P.ANNOUNCEMENT_VIEW,
+    P.ANNOUNCEMENT_ACKNOWLEDGE,
+    P.EVENT_VIEW,
   ]),
 });
 

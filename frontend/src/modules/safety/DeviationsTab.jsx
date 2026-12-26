@@ -11,11 +11,11 @@ import { PERMISSIONS as P } from '../../constants/permissions.js';
 import {
   Alert,
   Badge,
+  ActionIcon,
   Button,
   DataTable,
   Drawer,
   NameCell,
-  Select,
   Textarea,
 } from '../../components/ui/index.js';
 
@@ -62,7 +62,7 @@ const STATUS_LABEL = {
   RESOLVED: 'Resolved',
 };
 
-export function DeviationsTab() {
+export function DeviationsTab({ tabBar }) {
   const { can } = usePermission();
   const [showResolved, setShowResolved] = useState('false');
   const [resolving, setResolving] = useState(null);
@@ -168,15 +168,12 @@ export function DeviationsTab() {
       render: (d) =>
         can(P.ROUTE_DEVIATION_RESOLVE) &&
         d.status !== 'RESOLVED' && (
-          <Button
-            variant="ghost"
-            size="sm"
+          <ActionIcon
+            intent="approve"
             icon={Check}
-            aria-label={`Resolve the deviation on ${d.busId?.fleetNumber ?? 'this bus'}`}
+            label={`Resolve the deviation on ${d.busId?.fleetNumber ?? 'this bus'}`}
             onClick={() => setResolving(d)}
-          >
-            Resolve
-          </Button>
+          />
         ),
     },
   ];
@@ -184,6 +181,7 @@ export function DeviationsTab() {
   return (
     <div className="space-y-3">
       <DataTable
+        {...tabBar}
         columns={columns}
         items={items}
         meta={meta}
@@ -199,17 +197,21 @@ export function DeviationsTab() {
           showResolved === 'false' ? 'No open deviations' : 'No deviations recorded'
         }
         emptyDescription="A deviation is raised when a bus is off its route far enough, long enough, with a GPS fix accurate enough to believe. One missed sample never raises one."
-        toolbar={
-          <Select
-            aria-label="Which deviations to show"
-            value={showResolved}
-            onChange={(e) => setShowResolved(e.target.value)}
-            options={[
+        filters={[
+          {
+            key: 'showResolved',
+            label: 'Which deviations to show',
+            value: showResolved,
+            // Open-only is the working view; clearing returns to it rather
+            // than to a list padded with everything already dealt with.
+            defaultValue: 'false',
+            onChange: setShowResolved,
+            options: [
               { value: 'false', label: 'Open only' },
               { value: 'true', label: 'Including resolved' },
-            ]}
-          />
-        }
+            ],
+          },
+        ]}
       />
 
       {resolving && (
@@ -275,7 +277,7 @@ function ResolveDrawer({ deviation, onClose, onResolved }) {
 
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-xs uppercase tracking-wider text-gray-500 dark:text-gray-400">
+            <dt className="text-xs text-gray-500 dark:text-gray-400">
               Detected
             </dt>
             <dd className="text-gray-900 dark:text-gray-100">
@@ -283,7 +285,7 @@ function ResolveDrawer({ deviation, onClose, onResolved }) {
             </dd>
           </div>
           <div>
-            <dt className="text-xs uppercase tracking-wider text-gray-500 dark:text-gray-400">
+            <dt className="text-xs text-gray-500 dark:text-gray-400">
               Distance
             </dt>
             <dd className="tabular-nums text-gray-900 dark:text-gray-100">

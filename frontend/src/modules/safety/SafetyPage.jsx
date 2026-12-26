@@ -19,10 +19,12 @@ import { useLiveNotifications } from '../../hooks/useLiveNotifications.js';
 import { usePermission } from '../../hooks/useAuth.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
 import { DeviationsTab } from './DeviationsTab.jsx';
+import { IncidentsTab } from './IncidentsTab.jsx';
 
-/** Two halves of the same question: what needs somebody's attention. */
+/** Three faces of the same question: what needs somebody's attention. */
 const TABS = [
   { value: 'emergencies', label: 'Emergencies' },
+  { value: 'incidents', label: 'Incidents' },
   { value: 'deviations', label: 'Route deviations' },
 ];
 import {
@@ -36,9 +38,9 @@ import {
   ErrorState,
   LoadingState,
   Drawer,
-  PageHeader,
-  Tabs,
-  StatCard,
+  ListCard,
+  ListSummary,
+  ListToolbar,
   Textarea,
 } from '../../components/ui/index.js';
 
@@ -89,13 +91,24 @@ export function SafetyPage() {
   const settled = emergencies.filter((e) => ['RESOLVED', 'CLOSED'].includes(e.status));
   const offline = data?.offlineDevices ?? [];
 
-  if (tab === 'deviations') {
+  /** Handed to whichever list is showing, so the strip sits on its own box. */
+  const tabBar = {
+    tabs: TABS,
+    activeTab: tab,
+    onTabChange: setTab,
+    tabsLabel: 'Safety',
+    panelId: 'safety-panel',
+  };
+
+  if (tab === 'deviations' || tab === 'incidents') {
     return (
       <div className="space-y-3">
-        <PageHeader title="Safety" description="Emergencies, route deviations and devices" />
-        <Tabs tabs={TABS} value={tab} onChange={setTab} label="Safety" panelId="safety-panel" />
-        <div id="safety-panel" role="tabpanel" aria-labelledby="tab-deviations" tabIndex={-1}>
-          <DeviationsTab />
+        <div id="safety-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={-1}>
+          {tab === 'deviations' ? (
+            <DeviationsTab tabBar={tabBar} />
+          ) : (
+            <IncidentsTab tabBar={tabBar} />
+          )}
         </div>
       </div>
     );
@@ -103,13 +116,9 @@ export function SafetyPage() {
 
   return (
     <div className="space-y-3">
-      <PageHeader title="Safety" description="Emergencies, route deviations and devices" />
-
-      <Tabs tabs={TABS} value={tab} onChange={setTab} label="Safety" panelId="safety-panel" />
-
       {/*
-        The one thing this page exists for. Above the counts, because a count
-        is something you read and an open emergency is something you act on.
+        The one thing this page exists for. Above the list, because a count is
+        something you read and an open emergency is something you act on.
       */}
       {open.length > 0 && (
         <Alert variant="error" title={`${open.length} open emergency${open.length === 1 ? '' : ' events'}`}>
@@ -117,19 +126,22 @@ export function SafetyPage() {
         </Alert>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard label="Open emergencies" value={open.length} tone="danger" icon={Siren} />
-        <StatCard label="Devices offline" value={offline.length} tone="warn" />
-        <StatCard label="Resolved today" value={resolvedToday(settled)} tone="idle" />
-        <StatCard label="Total recorded" value={emergencies.length} tone="idle" />
-      </div>
+      {/*
+        Not a `DataTable` — these rows carry their own controls and do not
+        paginate — but the same box, so it reads as the other lists do.
+      */}
+      <div id="safety-panel" role="tabpanel" aria-labelledby="tab-emergencies" tabIndex={-1}>
+        <ListCard>
+          <ListToolbar {...tabBar} onRefresh={reload} refreshing={loading} />
+          <ListSummary
+            summary={[
+              { label: 'Open', value: open.length, tone: 'danger', icon: Siren },
+              { label: 'Devices offline', value: offline.length, tone: 'warn', icon: Activity },
+              { label: 'Resolved today', value: resolvedToday(settled), tone: 'ok', icon: CheckCircle2 },
+              { label: 'Recorded', value: emergencies.length, tone: 'idle' },
+            ]}
+          />
 
-      <Card>
-        <CardHeader
-          title="Emergencies"
-          description="Open first. Resolved events are kept permanently."
-        />
-        <CardBody className="p-0">
           {emergencies.length === 0 ? (
             <EmptyState
               icon={ShieldCheck}
@@ -153,8 +165,8 @@ export function SafetyPage() {
               ))}
             </ul>
           )}
-        </CardBody>
-      </Card>
+        </ListCard>
+      </div>
 
       {offline.length > 0 && (
         <Card>

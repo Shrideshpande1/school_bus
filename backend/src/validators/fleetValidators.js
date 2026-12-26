@@ -7,7 +7,7 @@
  */
 import { z } from 'zod';
 import { resourceId, objectId, paginationQuery, latitude, longitude } from '../middleware/validate.js';
-import { BUS_OWNERSHIP, BUS_STATUS, DEVICE_STATUS } from '../constants/domain.js';
+import { BUS_OWNERSHIP, BUS_STATUS, CREW_MODE, DEVICE_STATUS } from '../constants/domain.js';
 
 const timeOfDay = z
   .string()
@@ -60,6 +60,13 @@ const busFields = {
   manufacturedYear: z.coerce.number().int().min(1980).max(2100).optional(),
   colour: z.string().trim().max(30).optional(),
   capacity: z.coerce.number().int().min(1).max(120),
+  /*
+   * Optional, and defaulted by the model rather than here, so that every
+   * caller written before one-person vehicles existed — the seeder, the
+   * importer, an integration — keeps producing two-crew buses rather than
+   * silently handing drivers the manifest.
+   */
+  crewMode: z.enum(Object.values(CREW_MODE)).optional(),
   defaultRouteId: objectId.nullable().optional(),
   defaultDriverId: objectId.nullable().optional(),
   defaultCaretakerId: objectId.nullable().optional(),

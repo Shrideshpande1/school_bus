@@ -1,30 +1,23 @@
 import { useCallback, useState } from 'react';
-import {
-  Bus as BusIcon,
-  CircleCheck,
-  Pencil,
-  Plus,
-  Radio,
-  Smartphone,
-  Users,
-  Wrench,
-} from 'lucide-react';
+import { Bus as BusIcon, CircleCheck, FileText, Pencil, Plus, Radio, ShipWheel, Smartphone, Users, Wrench } from 'lucide-react';
 
 import { buses as busesApi } from '../../api/resources.js';
 import { useList, useDebounced } from '../../hooks/useResource.js';
 import { usePermission } from '../../hooks/useAuth.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
 import {
+  ActionIcon,
   Button,
   DataTable,
   NameCell,
-  PageHeader,
   RowActions,
   StatusBadge,
   Badge,
 } from '../../components/ui/index.js';
 import { BusFormModal } from './BusFormModal.jsx';
 import { BusDevicesDrawer } from './BusDevicesDrawer.jsx';
+import { AssignCrewDrawer } from './AssignCrewDrawer.jsx';
+import { OwnerFilesDrawer } from '../files/OwnerFilesDrawer.jsx';
 
 /**
  * Fleet list.
@@ -39,6 +32,9 @@ export function BusesPage() {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
   const [devicesFor, setDevicesFor] = useState(null);
+  const [filesFor, setFilesFor] = useState(null);
+  /** The bus whose usual driver and caretaker we are setting, if any. */
+  const [crewFor, setCrewFor] = useState(null);
   const debouncedSearch = useDebounced(search);
 
   const fetcher = useCallback((query) => busesApi.list({ ...query, q: debouncedSearch }), [debouncedSearch]);
@@ -90,7 +86,30 @@ export function BusesPage() {
       header: 'Seats',
       render: (bus) => <span className="tabular-nums text-gray-700 dark:text-gray-300">{bus.capacity}</span>,
     },
-    { key: 'status', header: 'Status', render: (bus) => <StatusBadge status={bus.status} /> },
+    {
+      key: 'crew',
+      sortKey: 'crewMode',
+      header: 'Crew',
+      hideOnMobile: true,
+      /*
+       * Shown because it changes who may record attendance on this vehicle,
+       * and that is not something an office should have to open a drawer to
+       * find out. Two crew is the ordinary case and reads quietly; the vans
+       * are the ones worth spotting in a list.
+       */
+      render: (bus) =>
+        bus.crewMode === 'DRIVER_ONLY' ? (
+          <span className="text-gray-700 dark:text-gray-300">Driver only</span>
+        ) : (
+          <span className="text-gray-400 dark:text-gray-500">Driver + caretaker</span>
+        ),
+    },
+    {
+      key: 'status',
+      sortKey: 'status',
+      header: 'Status',
+      render: (bus) => <StatusBadge status={bus.status} />,
+    },
     {
       key: 'actions',
       header: '',
@@ -98,21 +117,42 @@ export function BusesPage() {
       hideOnMobile: true,
       render: (bus) => (
         <RowActions>
+          {can(P.BUS_UPDATE) && (
+            <ActionIcon
+              intent="manage"
+              icon={ShipWheel}
+              label={`Crew for ${bus.fleetNumber}`}
+              onClick={() => setCrewFor(bus)}
+            />
+          )}
           {can(P.DEVICE_VIEW) && (
-            <Button
-              variant="ghost"
-              size="sm"
+            <ActionIcon
+              intent="manage"
               icon={Smartphone}
-              aria-label={`Devices on ${bus.fleetNumber}`}
+              label={`Devices on ${bus.fleetNumber}`}
               onClick={() => setDevicesFor(bus)}
-            >
-              Devices
-            </Button>
+            />
+          )}
+          {/*
+            `SC-22`, `CO-04`. Reached from the vehicle rather than from a
+            documents screen: a fitness certificate with no bus attached is
+            one nobody will find again.
+          */}
+          {can(P.FILE_VIEW) && (
+            <ActionIcon
+              intent="view"
+              icon={FileText}
+              label={`Documents for ${bus.fleetNumber}`}
+              onClick={() => setFilesFor(bus)}
+            />
           )}
           {can(P.BUS_UPDATE) && (
-            <Button variant="ghost" size="sm" icon={Pencil} onClick={() => setEditing(bus)}>
-              Edit
-            </Button>
+            <ActionIcon
+              intent="edit"
+              icon={Pencil}
+              label={`Edit ${bus.fleetNumber}`}
+              onClick={() => setEditing(bus)}
+            />
           )}
         </RowActions>
       ),
@@ -131,7 +171,7 @@ export function BusesPage() {
         },
         {
           label: 'On route',
-          value: items.filter((b) => b.status === 'ASSIGNED').length,
+          value: items.filter((b) => b.status === 'IN_TRANSIT').length,
           tone: 'info',
           icon: Radio,
         },
@@ -159,8 +199,6 @@ export function BusesPage() {
 
   return (
     <div className="space-y-3">
-      <PageHeader title="Buses" description="School-owned and contracted vehicles" />
-
       <DataTable
         columns={columns}
         items={items}
@@ -172,6 +210,36 @@ export function BusesPage() {
         sort={query.sort}
         onSort={(next) => setFilter({ sort: next })}
         summary={summary}
+        filters={[
+          {
+            key: 'status',
+            label: 'Status',
+            value: query.status,
+            onChange: (status) => setFilter({ status }),
+            // All six of `BUS_STATUS`, worded as `StatusBadge` words them —
+            // a filter that offers four of six quietly hides the other two.
+            options: [
+              { value: '', label: 'Any status' },
+              { value: 'AVAILABLE', label: 'Available' },
+              { value: 'ASSIGNED', label: 'Assigned' },
+              { value: 'IN_TRANSIT', label: 'On route' },
+              { value: 'MAINTENANCE', label: 'Maintenance' },
+              { value: 'BREAKDOWN', label: 'Breakdown' },
+              { value: 'RETIRED', label: 'Retired' },
+            ],
+          },
+          {
+            key: 'ownershipType',
+            label: 'Operated by',
+            value: query.ownershipType,
+            onChange: (ownershipType) => setFilter({ ownershipType }),
+            options: [
+              { value: '', label: 'Anyone' },
+              { value: 'SCHOOL', label: 'School' },
+              { value: 'CONTRACTOR', label: 'Contractor' },
+            ],
+          },
+        ]}
         actions={addButton}
         onRefresh={reload}
         refreshing={loading}
@@ -197,6 +265,30 @@ export function BusesPage() {
 
       {devicesFor && (
         <BusDevicesDrawer bus={devicesFor} onClose={() => setDevicesFor(null)} />
+      )}
+
+      {filesFor && (
+        <OwnerFilesDrawer
+          ownerType="BUS"
+          ownerId={filesFor._id}
+          ownerLabel={filesFor.fleetNumber}
+          visibilityOptions={[
+            { value: 'STAFF', label: 'School staff only' },
+            { value: 'CONTRACTOR', label: 'The contractor' },
+          ]}
+          onClose={() => setFilesFor(null)}
+        />
+      )}
+
+      {crewFor && (
+        <AssignCrewDrawer
+          bus={crewFor}
+          onClose={() => setCrewFor(null)}
+          onSaved={() => {
+            setCrewFor(null);
+            reload();
+          }}
+        />
       )}
 
       {editing && (

@@ -1,5 +1,12 @@
 # Critical Business Workflows
 
+> **"Caretaker" below means whoever owns the manifest on that vehicle.** On a
+> bus declared `DRIVER_ONLY` — a minivan or small bus with no second crew
+> member — that is the driver, and every step reads the same with the driver in
+> the caretaker's place. Nothing else about the flow changes: the same events,
+> the same validation, the same reconciliation. See *When the driver may mark
+> attendance* in `docs/RBAC.md`.
+
 ## 1. Morning boarding
 1. Caretaker starts assigned trip.
 2. Device tracking starts.

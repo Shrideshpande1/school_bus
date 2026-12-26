@@ -32,6 +32,13 @@ const VARIANTS = {
     'border border-brand-500 text-brand-600 hover:bg-brand-50 ' +
     'dark:border-brand-400 dark:text-brand-400 dark:hover:bg-brand-900/20',
   ghost: 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700',
+  /**
+   * On the dark navigation rail (`bg-shell`), which is dark in both themes —
+   * so this carries no `dark:` pair. `ghost` renders a `gray-600` glyph there,
+   * which is all but invisible, and that is how the drawer's close button
+   * spent its life not quite visible on a phone.
+   */
+  shell: 'text-gray-300 hover:bg-white/10 hover:text-white',
   danger: 'bg-status-danger text-white hover:bg-red-700 active:bg-red-800 shadow-sm',
   success: 'bg-status-ok text-white hover:bg-green-700 active:bg-green-800 shadow-sm',
   /** Reserved for the emergency action. Nothing else should look like this. */
@@ -112,7 +119,66 @@ export const IconButton = forwardRef(function IconButton(
       )}
       {...props}
     >
-      <Icon className="size-4" aria-hidden="true" />
+      <Icon className={clsx(size === 'sm' ? 'size-3.5' : 'size-4')} aria-hidden="true" />
+    </button>
+  );
+});
+
+/**
+ * One action on one row.
+ *
+ * Icon only, with no label beside it. A table of twenty rows carrying "Edit"
+ * four times over is mostly the word "Edit"; the icon is recognised faster and
+ * gives the data the width back. The name is still there for anyone who needs
+ * it — `aria-label` for a screen reader, `title` for a tooltip on hover.
+ *
+ * What separates one action from the next is colour, and it appears on hover
+ * rather than at rest. Colouring them permanently would turn every row into a
+ * row of buttons competing with the data; colouring the one under the pointer
+ * answers "what will this do" at the moment the question is being asked. Red
+ * under the pointer before a delete is a small warning that costs nothing.
+ *
+ * The colours are theme tokens (`--color-action-*` in `styles/index.css`), so
+ * restyling every action in the product is one edit in one file.
+ */
+const ACTION_INTENTS = {
+  edit: 'hover:bg-action-edit-bg hover:text-action-edit dark:hover:bg-action-edit-bg-dk dark:hover:text-action-edit-dk',
+  delete:
+    'hover:bg-action-delete-bg hover:text-action-delete dark:hover:bg-action-delete-bg-dk dark:hover:text-action-delete-dk',
+  view: 'hover:bg-action-view-bg hover:text-action-view dark:hover:bg-action-view-bg-dk dark:hover:text-action-view-dk',
+  manage:
+    'hover:bg-action-manage-bg hover:text-action-manage dark:hover:bg-action-manage-bg-dk dark:hover:text-action-manage-dk',
+  approve:
+    'hover:bg-action-approve-bg hover:text-action-approve dark:hover:bg-action-approve-bg-dk dark:hover:text-action-approve-dk',
+  flag: 'hover:bg-action-flag-bg hover:text-action-flag dark:hover:bg-action-flag-bg-dk dark:hover:text-action-flag-dk',
+};
+
+export const ActionIcon = forwardRef(function ActionIcon(
+  { icon: Icon, label, intent = 'view', loading = false, disabled = false, className, ...props },
+  ref,
+) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled || loading}
+      className={clsx(
+        'inline-flex size-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150',
+        'text-gray-500 dark:text-gray-400',
+        'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400',
+        'disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent',
+        ACTION_INTENTS[intent] ?? ACTION_INTENTS.view,
+        className,
+      )}
+      {...props}
+    >
+      {loading ? (
+        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+      ) : (
+        <Icon className="size-3.5" aria-hidden="true" />
+      )}
     </button>
   );
 });

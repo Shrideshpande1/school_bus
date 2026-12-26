@@ -120,6 +120,18 @@ export function assignmentHistoryFor(ctx, studentId) {
 /**
  * Students assigned to a bus — the basis of a trip manifest.
  *
+ * One row per child, always. `assignmentInForceOnDay` matches by overlap, which
+ * is deliberate — a bus changed at nine o'clock still counts for that morning's
+ * trip — but it means a child reassigned twice in one day matches two or three
+ * records that all overlap the same day. Returned as-is, those became two or
+ * three manifest rows for one child, and `{tripId, studentId}` is unique, so
+ * creating the trip died on a duplicate key with nothing on screen to explain
+ * it. A manifest is a list of children, not a list of paperwork.
+ *
+ * Where a child has several, the one that wins is the one that would be in
+ * force now: a temporary reassignment over a permanent one — that is the whole
+ * point of a replacement bus — and otherwise the most recently effective.
+ *
  * @param {object} [options]
  * @param {Date}   [options.at]        a moment in time
  * @param {Date}   [options.onDay]     a whole calendar day; use this when
@@ -127,7 +139,7 @@ export function assignmentHistoryFor(ctx, studentId) {
  *   an instant query would exclude any assignment made later that morning
  * @param {'MORNING'|'AFTERNOON'} [options.tripType] narrows to that leg
  */
-export function studentsOnBus(ctx, busId, { at = new Date(), onDay, tripType } = {}) {
+export async function studentsOnBus(ctx, busId, { at = new Date(), onDay, tripType } = {}) {
   const filter = {
     schoolId: ctx.schoolId,
     busId,
@@ -137,12 +149,71 @@ export function studentsOnBus(ctx, busId, { at = new Date(), onDay, tripType } =
   if (tripType === 'MORNING') filter.morningTrip = true;
   if (tripType === 'AFTERNOON') filter.afternoonTrip = true;
 
-  return TransportAssignment.find(filter)
+  const assignments = await TransportAssignment.find(filter)
     .populate('studentId', 'firstName lastName admissionNumber publicId classId sectionId transportInstructions')
     .populate('pickupStopId', 'name sequence publicId')
     .populate('dropStopId', 'name sequence publicId')
     .lean();
+
+  return dedupeByStudent(assignments);
 }
+
+/**
+ * The assignment governing each of a set of children right now.
+ *
+ * One query for the lot. The organisation chart draws a page of children at a
+ * time and needs each one's current bus beside their name; asking per child
+ * would make a class of thirty into thirty round trips.
+ *
+ * Reuses `dedupeByStudent` rather than restating which assignment wins. A child
+ * can hold a PERMANENT and a TEMPORARY at once — a breakdown puts them on a
+ * replacement bus without touching the permanent record (ADR-008) — and the
+ * temporary one governs. Two copies of that rule is how they come to disagree.
+ *
+ * @param {object} ctx tenant context
+ * @param {Array} studentIds bounded by the caller's page
+ * @returns {Promise<Map<string, object>>} studentId (as a string) -> assignment
+ */
+export async function assignmentsInForceForStudents(ctx, studentIds, { at = new Date() } = {}) {
+  if (!studentIds?.length) return new Map();
+
+  const assignments = await TransportAssignment.find({
+    schoolId: ctx.schoolId,
+    studentId: { $in: studentIds },
+    ...assignmentInForceAt(at),
+  })
+    .select('studentId busId routeId pickupStopId dropStopId kind morningTrip afternoonTrip effectiveFrom')
+    // A child may hold a permanent and a temporary assignment at once, so the
+    // ceiling is two rows each rather than one.
+    .limit(studentIds.length * 2)
+    .lean();
+
+  return new Map(
+    dedupeByStudent(assignments).map((a) => [String(a.studentId?._id ?? a.studentId), a]),
+  );
+}
+
+/** Keep the assignment that should govern the trip, one per child. */
+function dedupeByStudent(assignments) {
+  const best = new Map();
+
+  for (const assignment of assignments) {
+    const key = String(assignment.studentId?._id ?? assignment.studentId);
+    const held = best.get(key);
+    if (!held || supersedes(assignment, held)) best.set(key, assignment);
+  }
+
+  return [...best.values()];
+}
+
+const supersedes = (candidate, held) => {
+  const candidateTemporary = candidate.kind === ASSIGNMENT_KIND.TEMPORARY;
+  const heldTemporary = held.kind === ASSIGNMENT_KIND.TEMPORARY;
+
+  if (candidateTemporary !== heldTemporary) return candidateTemporary;
+
+  return new Date(candidate.effectiveFrom).getTime() > new Date(held.effectiveFrom).getTime();
+};
 
 /* -------------------------------------------------------------------------- */
 /* Capacity                                                                   */

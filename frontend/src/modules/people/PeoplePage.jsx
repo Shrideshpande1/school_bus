@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { differenceInCalendarDays, format } from 'date-fns';
-import { KeyRound, Pencil, Plus, UserPlus } from 'lucide-react';
+import { GraduationCap, KeyRound, Pencil, Plus, UserPlus } from 'lucide-react';
 
 import {
   drivers as driversApi,
@@ -15,6 +15,7 @@ import { usePermission } from '../../hooks/useAuth.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
 import {
   Badge,
+  ActionIcon,
   Button,
   DataTable,
   IdCell,
@@ -22,11 +23,11 @@ import {
   PageHeader,
   RowActions,
   StatusBadge,
-  Tabs,
   ConfirmDialog,
 } from '../../components/ui/index.js';
 import { StaffFormModal } from './StaffFormModal.jsx';
 import { ClassFormModal } from './ClassFormModal.jsx';
+import { TeacherClassesModal } from './TeacherClassesModal.jsx';
 import { AccountFormModal } from '../accounts/AccountFormModal.jsx';
 import { TemporaryPasswordDialog } from '../accounts/TemporaryPasswordDialog.jsx';
 
@@ -101,18 +102,28 @@ export function PeoplePage() {
     );
   }
 
+  /**
+   * The strip belongs to whichever table is showing, so it is handed down
+   * rather than rendered here — see `DataTable`'s `tabs` prop.
+   */
+  const tabBar = {
+    tabs,
+    activeTab: active,
+    onTabChange: setTab,
+    tabsLabel: 'Directories',
+    panelId: PANEL_ID,
+  };
+
   return (
     <div className="space-y-4">
-      <PageHeader title="People" description="Crew, teaching staff, classes and families" />
-
-      <Tabs tabs={tabs} value={active} onChange={setTab} label="Directories" panelId={PANEL_ID} />
-
       <div id={PANEL_ID} role="tabpanel" aria-labelledby={`tab-${active}`} tabIndex={-1}>
-        {active === 'drivers' && <StaffTab key="drivers" {...STAFF.drivers} />}
-        {active === 'caretakers' && <StaffTab key="caretakers" {...STAFF.caretakers} />}
-        {active === 'teachers' && <StaffTab key="teachers" {...STAFF.teachers} />}
-        {active === 'classes' && <ClassesTab />}
-        {active === 'parents' && <ParentsTab />}
+        {active === 'drivers' && <StaffTab key="drivers" {...STAFF.drivers} tabBar={tabBar} />}
+        {active === 'caretakers' && (
+          <StaffTab key="caretakers" {...STAFF.caretakers} tabBar={tabBar} />
+        )}
+        {active === 'teachers' && <StaffTab key="teachers" {...STAFF.teachers} tabBar={tabBar} />}
+        {active === 'classes' && <ClassesTab tabBar={tabBar} />}
+        {active === 'parents' && <ParentsTab tabBar={tabBar} />}
       </div>
     </div>
   );
@@ -137,6 +148,7 @@ const STAFF = {
     emptyDescription:
       'Add the people who drive your buses. A driver must exist here before a trip can name them.',
     permissions: { create: P.DRIVER_CREATE, update: P.DRIVER_UPDATE },
+    loginRole: 'DRIVER',
     columns: [
       {
         key: 'licence',
@@ -166,6 +178,7 @@ const STAFF = {
     emptyDescription:
       'Caretakers ride with the children and confirm boarding. Add them here before assigning one to a trip.',
     permissions: { create: P.CARETAKER_CREATE, update: P.CARETAKER_UPDATE },
+    loginRole: 'CARETAKER',
     columns: [
       {
         key: 'verification',
@@ -191,7 +204,10 @@ const STAFF = {
     emptyTitle: 'No teachers yet',
     emptyDescription: 'Teaching staff are listed here so a class can name the teacher responsible for it.',
     permissions: { create: P.TEACHER_CREATE, update: P.TEACHER_UPDATE },
+    loginRole: 'TEACHER',
     noEmployment: true,
+    // Only teachers hold classes, so only their rows offer the action.
+    hasClasses: true,
     columns: [
       {
         key: 'email',
@@ -203,6 +219,25 @@ const STAFF = {
         header: 'Employee code',
         hideOnMobile: true,
         render: (t) => (t.employeeCode ? <IdCell value={t.employeeCode} /> : <span className="text-gray-400 dark:text-gray-500">—</span>),
+      },
+      {
+        /*
+         * A teacher with none sees an empty screen, which is invisible from
+         * the directory unless the count is on it. Called out rather than
+         * shown as "0", because 0 reads as a quantity and this is a fault.
+         */
+        key: 'classes',
+        header: 'Classes',
+        render: (t) => {
+          const count = (t.assignments ?? []).length;
+          return count === 0 ? (
+            <Badge tone="warn">None assigned</Badge>
+          ) : (
+            <span className="text-gray-700 dark:text-gray-300">
+              {count} {count === 1 ? 'class' : 'classes'}
+            </span>
+          );
+        },
       },
     ],
   },
@@ -219,12 +254,16 @@ function StaffTab({
   emptyTitle,
   emptyDescription,
   noEmployment,
+  hasClasses,
+  tabBar,
 }) {
   const { can } = usePermission();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
   /** The staff record we are minting a sign-in account for, if any. */
   const [creatingLogin, setCreatingLogin] = useState(null);
+  /** The teacher whose class responsibilities we are editing, if any. */
+  const [editingClasses, setEditingClasses] = useState(null);
   const [issued, setIssued] = useState(null);
   const debouncedSearch = useDebounced(search);
 
@@ -232,15 +271,22 @@ function StaffTab({
   const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
     useList(fetcher);
 
-  const addButton = can(permissions.create) && (
-    <Button icon={Plus} onClick={() => setEditing({})}>
-      Add {title}
-    </Button>
-  );
+  /*
+   * Two sizes of the same action. On the toolbar it is one control among
+   * several and matches their height; in an empty state it is the only thing
+   * on the screen worth clicking, and shrinking it there would be wrong.
+   */
+  const addButton = (size) =>
+    can(permissions.create) && (
+      <Button size={size} icon={Plus} onClick={() => setEditing({})}>
+        Add {title}
+      </Button>
+    );
 
   const allColumns = [
     {
       key: 'name',
+      sortKey: 'lastName',
       header: 'Name',
       render: (person) => <NameCell title={fullName(person)} subtitle={person.phone} />,
     },
@@ -273,26 +319,28 @@ function StaffTab({
             how the ones who need it get in.
           */}
           {loginRole && can(P.USER_CREATE) && (
-            <Button
-              variant="ghost"
-              size="sm"
+            <ActionIcon
+              intent="manage"
               icon={UserPlus}
-              aria-label={`Create a login for ${fullName(person)}`}
+              label={`Create a login for ${fullName(person)}`}
               onClick={() => setCreatingLogin(person)}
-            >
-              Login
-            </Button>
+            />
+          )}
+          {hasClasses && can(permissions.update) && (
+            <ActionIcon
+              intent="manage"
+              icon={GraduationCap}
+              label={`Choose the classes ${fullName(person)} teaches`}
+              onClick={() => setEditingClasses(person)}
+            />
           )}
           {can(permissions.update) && (
-            <Button
-              variant="ghost"
-              size="sm"
+            <ActionIcon
+              intent="edit"
               icon={Pencil}
-              aria-label={`Edit ${fullName(person)}`}
+              label={`Edit ${fullName(person)}`}
               onClick={() => setEditing(person)}
-            >
-              Edit
-            </Button>
+            />
           )}
         </RowActions>
       ),
@@ -302,6 +350,37 @@ function StaffTab({
   return (
     <div className="space-y-4">
       <DataTable
+        {...tabBar}
+        filters={[
+          {
+            key: 'isActive',
+            label: 'Status',
+            value: query.isActive,
+            onChange: (isActive) => setFilter({ isActive }),
+            options: [
+              { value: '', label: 'Any status' },
+              { value: 'true', label: 'Active' },
+              { value: 'false', label: 'Inactive' },
+            ],
+          },
+          // Teachers are school staff by definition, so the question does not
+          // arise for them — `noEmployment` already drops the column too.
+          ...(noEmployment
+            ? []
+            : [
+                {
+                  key: 'employmentType',
+                  label: 'Employed by',
+                  value: query.employmentType,
+                  onChange: (employmentType) => setFilter({ employmentType }),
+                  options: [
+                    { value: '', label: 'Anyone' },
+                    { value: 'SCHOOL', label: 'School' },
+                    { value: 'CONTRACTOR', label: 'Contractor' },
+                  ],
+                },
+              ]),
+        ]}
         columns={allColumns}
         items={items}
         meta={meta}
@@ -311,7 +390,7 @@ function StaffTab({
         onPage={setPage}
         sort={query.sort}
         onSort={(next) => setFilter({ sort: next })}
-        actions={addButton}
+        actions={addButton('sm')}
         onRefresh={reload}
         refreshing={loading}
         onRetry={reload}
@@ -320,7 +399,7 @@ function StaffTab({
         searchPlaceholder={searchPlaceholder}
         emptyTitle={emptyTitle}
         emptyDescription={emptyDescription}
-        emptyAction={addButton}
+        emptyAction={addButton('md')}
       />
 
       {editing && (
@@ -332,6 +411,17 @@ function StaffTab({
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
+            reload();
+          }}
+        />
+      )}
+
+      {editingClasses && (
+        <TeacherClassesModal
+          teacher={editingClasses}
+          onClose={() => setEditingClasses(null)}
+          onSaved={() => {
+            setEditingClasses(null);
             reload();
           }}
         />
@@ -367,7 +457,7 @@ function StaffTab({
 /* Classes                                                                    */
 /* -------------------------------------------------------------------------- */
 
-function ClassesTab() {
+function ClassesTab({ tabBar }) {
   const { can } = usePermission();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
@@ -380,15 +470,22 @@ function ClassesTab() {
   const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
     useList(fetcher);
 
-  const addButton = can(P.CLASS_CREATE) && (
-    <Button icon={Plus} onClick={() => setEditing({})}>
-      Add class
-    </Button>
-  );
+  /*
+   * Two sizes of the same action. On the toolbar it is one control among
+   * several and matches their height; in an empty state it is the only thing
+   * on the screen worth clicking, and shrinking it there would be wrong.
+   */
+  const addButton = (size) =>
+    can(P.CLASS_CREATE) && (
+      <Button size={size} icon={Plus} onClick={() => setEditing({})}>
+        Add class
+      </Button>
+    );
 
   const columns = [
     {
       key: 'name',
+      sortKey: 'name',
       header: 'Class',
       render: (c) => <NameCell title={c.name} subtitle={c.academicYear} />,
     },
@@ -410,6 +507,7 @@ function ClassesTab() {
     },
     {
       key: 'level',
+      sortKey: 'level',
       header: 'Level',
       hideOnMobile: true,
       render: (c) => <span className="tabular-nums text-gray-700 dark:text-gray-300">{c.level}</span>,
@@ -427,15 +525,12 @@ function ClassesTab() {
       render: (c) =>
         can(P.CLASS_UPDATE) && (
           <RowActions>
-            <Button
-              variant="ghost"
-              size="sm"
+            <ActionIcon
+              intent="edit"
               icon={Pencil}
-              aria-label={`Edit ${c.name}`}
+              label={`Edit ${c.name}`}
               onClick={() => setEditing(c)}
-            >
-              Edit
-            </Button>
+            />
           </RowActions>
         ),
     },
@@ -444,6 +539,20 @@ function ClassesTab() {
   return (
     <div className="space-y-4">
       <DataTable
+        {...tabBar}
+        filters={[
+          {
+            key: 'isActive',
+            label: 'Status',
+            value: query.isActive,
+            onChange: (isActive) => setFilter({ isActive }),
+            options: [
+              { value: '', label: 'Any status' },
+              { value: 'true', label: 'Active' },
+              { value: 'false', label: 'Inactive' },
+            ],
+          },
+        ]}
         columns={columns}
         items={items}
         meta={meta}
@@ -453,7 +562,7 @@ function ClassesTab() {
         onPage={setPage}
         sort={query.sort}
         onSort={(next) => setFilter({ sort: next })}
-        actions={addButton}
+        actions={addButton('sm')}
         onRefresh={reload}
         refreshing={loading}
         onRetry={reload}
@@ -462,7 +571,7 @@ function ClassesTab() {
         searchPlaceholder="Search classes"
         emptyTitle="No classes yet"
         emptyDescription="Students belong to a class, so add these before importing students."
-        emptyAction={addButton}
+        emptyAction={addButton('md')}
       />
 
       {editing && (
@@ -492,7 +601,7 @@ function ClassesTab() {
  * the parent rings to complain — so "No children linked" is called out in
  * amber rather than left as an empty cell.
  */
-function ParentsTab() {
+function ParentsTab({ tabBar }) {
   const { can } = usePermission();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
@@ -504,11 +613,17 @@ function ParentsTab() {
   const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
     useList(fetcher);
 
-  const addButton = can(P.USER_CREATE) && (
-    <Button icon={Plus} onClick={() => setEditing({})}>
-      Add parent
-    </Button>
-  );
+  /*
+   * Two sizes of the same action. On the toolbar it is one control among
+   * several and matches their height; in an empty state it is the only thing
+   * on the screen worth clicking, and shrinking it there would be wrong.
+   */
+  const addButton = (size) =>
+    can(P.USER_CREATE) && (
+      <Button size={size} icon={Plus} onClick={() => setEditing({})}>
+        Add parent
+      </Button>
+    );
 
   /**
    * With email delivery deferred there is no self-service reset, so this is how
@@ -525,6 +640,7 @@ function ParentsTab() {
   const columns = [
     {
       key: 'name',
+      sortKey: 'lastName',
       header: 'Parent',
       render: (p) => <NameCell title={fullName(p)} subtitle={p.email} />,
     },
@@ -576,24 +692,18 @@ function ParentsTab() {
       render: (parent) =>
         can(P.USER_UPDATE) && (
           <RowActions>
-            <Button
-              variant="ghost"
-              size="sm"
+            <ActionIcon
+              intent="flag"
               icon={KeyRound}
-              aria-label={`Reset the password for ${fullName(parent)}`}
+              label={`Reset the password for ${fullName(parent)}`}
               onClick={() => setResetting(parent)}
-            >
-              Reset
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
+            />
+            <ActionIcon
+              intent="edit"
               icon={Pencil}
-              aria-label={`Edit ${fullName(parent)}`}
+              label={`Edit ${fullName(parent)}`}
               onClick={() => setEditing(parent)}
-            >
-              Edit
-            </Button>
+            />
           </RowActions>
         ),
     },
@@ -602,6 +712,24 @@ function ParentsTab() {
   return (
     <div className="space-y-4">
       <DataTable
+        {...tabBar}
+        filters={[
+          {
+            // Parents are user accounts, so this is `User.status` rather than
+            // the `isActive` flag the staff records carry.
+            key: 'status',
+            label: 'Status',
+            value: query.status,
+            onChange: (status) => setFilter({ status }),
+            options: [
+              { value: '', label: 'Any status' },
+              { value: 'ACTIVE', label: 'Active' },
+              { value: 'PENDING_INVITE', label: 'Invited' },
+              { value: 'INACTIVE', label: 'Inactive' },
+              { value: 'SUSPENDED', label: 'Suspended' },
+            ],
+          },
+        ]}
         columns={columns}
         items={items}
         meta={meta}
@@ -611,7 +739,7 @@ function ParentsTab() {
         onPage={setPage}
         sort={query.sort}
         onSort={(next) => setFilter({ sort: next })}
-        actions={addButton}
+        actions={addButton('sm')}
         onRefresh={reload}
         refreshing={loading}
         onRetry={reload}
@@ -620,7 +748,7 @@ function ParentsTab() {
         searchPlaceholder="Search parents"
         emptyTitle="No parent accounts yet"
         emptyDescription="Create an account for each family, and link it to their children — that link is what lets them watch the right bus."
-        emptyAction={addButton}
+        emptyAction={addButton('md')}
       />
 
       {editing && (

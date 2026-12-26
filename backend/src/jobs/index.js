@@ -16,11 +16,18 @@ import { bullConnection } from '../config/redis.js';
 import { connectDatabase, disconnectDatabase } from '../config/db.js';
 import { disconnectRedis } from '../config/redis.js';
 import { logger } from '../config/logger.js';
-import { QUEUE, scheduleGpsWatch, closeQueues } from '../queues/index.js';
+import {
+  QUEUE,
+  scheduleGpsWatch,
+  scheduleDocumentExpiry,
+  closeQueues,
+} from '../queues/index.js';
 import '../models/index.js';
 
 import { deliver } from '../services/notificationService.js';
 import { sweepStaleDevices } from './gpsWatch.js';
+import { sweepExpiringDocuments } from './documentExpiry.js';
+import { sweepExpiringSubscriptions } from './subscriptionExpiry.js';
 
 const log = logger.child({ module: 'worker' });
 
@@ -46,7 +53,22 @@ export function startWorkers() {
     concurrency: 1,
   });
 
-  for (const worker of [notifications, gpsWatch]) {
+  /*
+   * Both daily sweeps ride one queue and one job. They run at the same hour,
+   * neither is heavy, and a second repeating queue would be a second thing
+   * to notice had stopped.
+   */
+  const documentExpiry = new Worker(
+    QUEUE.DOCUMENT_EXPIRY,
+    async () => {
+      const documents = await sweepExpiringDocuments();
+      const subscriptions = await sweepExpiringSubscriptions();
+      return { documents, subscriptions };
+    },
+    { connection: bullConnection, concurrency: 1 },
+  );
+
+  for (const worker of [notifications, gpsWatch, documentExpiry]) {
     worker.on('failed', (job, err) => {
       log.error(
         { queue: worker.name, jobId: job?.id, attempt: job?.attemptsMade, err: err.message },
@@ -75,6 +97,7 @@ if (isMain) {
   await connectDatabase();
   startWorkers();
   await scheduleGpsWatch();
+  await scheduleDocumentExpiry();
 
   const shutdown = async (signal) => {
     log.info({ signal }, 'Stopping workers');

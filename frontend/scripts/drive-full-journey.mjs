@@ -39,6 +39,27 @@ const SLUG = `journey-${stamp}`;
 const HEAD = `head.${stamp}@journey.test`;
 
 /** Findings, in `BUGS.md` shape. */
+
+/**
+ * What screen are we on?
+ *
+ * The page heading used to answer this, until the list screens lost theirs —
+ * they only repeated the navigation item directly above them. The active nav
+ * item is the better signal anyway: it proves the route resolved *and* that
+ * the chrome agrees with it. Falls back to a heading for the screens that
+ * still carry one (the password gate, a crew screen, a record detail).
+ */
+async function screenLabel(page) {
+  // Scoped to the navigation: the profile chip is a NavLink too, and on
+  // `/profile` it is also `aria-current`, which made the "screen" read as the
+  // signed-in user's name.
+  for (const selector of ['nav [aria-current="page"]', '[aria-current="page"]', 'h1']) {
+    const el = page.locator(selector).first();
+    if ((await el.count()) > 0) return ((await el.textContent()) ?? '').trim();
+  }
+  return '';
+}
+
 const findings = [];
 const steps = [];
 let stepNo = 0;
@@ -334,7 +355,7 @@ async function main() {
       try {
         await signIn(p, email, PASSWORD);
         await p.waitForTimeout(900);
-        const h1 = (await p.getByRole('heading', { level: 1 }).first().textContent()) ?? '';
+        const screen = await screenLabel(p);
         const body = await p.locator('body').innerText();
         const landed = new URL(p.url()).pathname;
 
@@ -343,7 +364,7 @@ async function main() {
         } else if (!landed.startsWith(expected)) {
           fail(role, `lands on ${landed}, not ${expected}`, `${expected}`, 'High');
         } else {
-          pass(`${role} → ${landed} — "${h1.trim()}"`);
+          pass(`${role} → ${landed} — "${screen}"`);
         }
 
         await p.screenshot({ path: resolve(outDir, `07-role-${role}.png`), fullPage: true }).catch(() => {});

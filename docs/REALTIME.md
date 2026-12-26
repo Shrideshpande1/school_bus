@@ -4,12 +4,28 @@
 
 ```
 Crew device (GPS)
+  -> POST /tracking/device        once per trip: bind this phone to the trip's bus
   -> POST /tracking/ping          authenticated, validated, rate-limited per device
   -> authorizeFix                 registered device + active trip + crew on that trip
   -> Redis   bus:{busId}:location current position, TTL'd
   -> Socket.IO authorized rooms   school / bus / trip
   -> derived work (not awaited)   history sample, geofences, deviation
 ```
+
+The publisher is `frontend/src/hooks/useTrackingPublisher.js`, which posts a fix
+every `GPS_PING_INTERVAL_SECONDS` for as long as the trip is on the road, and
+holds a screen wake lock so the browser does not suspend `watchPosition` when
+the phone is pocketed.
+
+Enrolment is the step that has to come first, and it is the reason tracking
+never worked in the real app: `authorizeFix` refuses a device the school has not
+registered, and registering one needs `device.register`, which is an
+administrator's permission. `POST /tracking/device` is the crew-sized version —
+gated on `tracking.publish`, which the crew already hold, and narrowed so that
+the bus is read off the trip rather than taken from the request and the caller
+must be that trip's recorded driver or caretaker. A revoked device cannot
+re-enrol itself; that still takes an administrator, because revocation is how a
+school stops a lost phone reporting.
 
 Ingest is HTTP, not a socket message. A position report needs an authenticated
 principal, a validated body and a per-device rate limit, and HTTP provides all

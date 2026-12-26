@@ -6,8 +6,10 @@
  * a parent from landing on an admin screen that would only render a wall of 403s.
  */
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { useDispatch } from 'react-redux';
 import { useAuth, usePermission } from '../hooks/useAuth.js';
-import { LoadingState } from '../components/ui/index.js';
+import { ErrorState, LoadingState } from '../components/ui/index.js';
+import { restoreSession } from '../store/authSlice.js';
 import { homePathForRole } from './homePath.js';
 import { ChangePasswordRequired } from '../modules/auth/ChangePasswordRequired.jsx';
 
@@ -19,12 +21,17 @@ import { ChangePasswordRequired } from '../modules/auth/ChangePasswordRequired.j
  * login screen before the refresh cookie had a chance to restore the session.
  */
 export function RequireAuth() {
-  const { isAuthenticated, isResolvingSession, user } = useAuth();
+  const { isAuthenticated, isResolvingSession, isUnreachable, error, user } = useAuth();
   const location = useLocation();
 
   if (isResolvingSession) {
     return <LoadingState label="Restoring your session…" className="min-h-screen" />;
   }
+
+  // The server did not answer, so nothing has been established about the
+  // session. Offering a login form here would be a lie — and signing the user
+  // out over a dropped connection is the thing this exists to prevent.
+  if (isUnreachable) return <ConnectionLost error={error} />;
 
   if (!isAuthenticated) {
     // `from` lets the login screen return the user to where they were headed.
@@ -43,13 +50,35 @@ export function RequireAuth() {
   return <Outlet />;
 }
 
+/**
+ * The server could not be reached, so the session is unsettled.
+ *
+ * A retry rather than a redirect: whoever was signed in probably still is, and
+ * the only thing actually known is that the connection failed.
+ */
+function ConnectionLost({ error }) {
+  const dispatch = useDispatch();
+
+  return (
+    <ErrorState
+      className="min-h-screen"
+      error={error ?? { message: 'Cannot reach the server.' }}
+      onRetry={() => dispatch(restoreSession())}
+    />
+  );
+}
+
 /** Keeps a signed-in user off the login screen. */
 export function RequireGuest() {
-  const { isAuthenticated, isResolvingSession } = useAuth();
+  const { isAuthenticated, isResolvingSession, isUnreachable, error } = useAuth();
 
   if (isResolvingSession) {
     return <LoadingState label="Loading…" className="min-h-screen" />;
   }
+
+  // Same reasoning as `RequireAuth`: do not present a login form on the
+  // strength of a failed connection.
+  if (isUnreachable) return <ConnectionLost error={error} />;
 
   return isAuthenticated ? <Navigate to="/" replace /> : <Outlet />;
 }

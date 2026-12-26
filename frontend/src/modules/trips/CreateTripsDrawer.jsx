@@ -3,7 +3,13 @@ import { useDispatch } from 'react-redux';
 import { format } from 'date-fns';
 import { AlertCircle, Check, SkipForward } from 'lucide-react';
 
-import { buses as busesApi, trips as tripsApi, drivers as driversApi, caretakers as caretakersApi } from '../../api/resources.js';
+import {
+  buses as busesApi,
+  trips as tripsApi,
+  drivers as driversApi,
+  caretakers as caretakersApi,
+  calendar as calendarApi,
+} from '../../api/resources.js';
 import { useMutation } from '../../hooks/useResource.js';
 import { addToast } from '../../store/uiSlice.js';
 import {
@@ -50,6 +56,16 @@ export function CreateTripsDrawer({ serviceDate: initialDate, onClose, onCreated
   const [assigned, setAssigned] = useState({});
   const [outcome, setOutcome] = useState(null);
 
+  /*
+   * `SC-27`. The server refuses a trip on a declared holiday and says to
+   * create it anyway if this is an exception — advice that was impossible to
+   * take, because the override existed in the service and on no route. Asking
+   * here means the refusal is explained before eight requests fail, rather
+   * than eight times afterwards.
+   */
+  const [holiday, setHoliday] = useState(null);
+  const [allowOnHoliday, setAllowOnHoliday] = useState(false);
+
   useEffect(() => {
     Promise.all([
       busesApi.list({ limit: 100 }),
@@ -72,13 +88,55 @@ export function CreateTripsDrawer({ serviceDate: initialDate, onClose, onCreated
       .catch(() => setFleet([]));
   }, []);
 
+  useEffect(() => {
+    let live = true;
+    setAllowOnHoliday(false);
+
+    calendarApi
+      .holidays({ from: serviceDate, to: serviceDate })
+      .then((rows) => live && setHoliday((rows ?? []).find((h) => h.affectsTransport) ?? null))
+      // A school whose administrator cannot read the calendar still gets the
+      // server's refusal; it is the warning that is missing, not the rule.
+      .catch(() => live && setHoliday(null));
+
+    return () => {
+      live = false;
+    };
+  }, [serviceDate]);
+
+  /*
+   * How many of the chosen vehicles carry no caretaker. Shown beside the
+   * caretaker select so a mixed fleet explains itself before the batch runs,
+   * rather than leaving an office to wonder why two of eight trips came back
+   * crewed differently from what they picked.
+   */
+  const vansChosen = (fleet ?? []).filter(
+    (b) => chosen.has(b._id) && b.crewMode === 'DRIVER_ONLY',
+  ).length;
+
   const save = useMutation(() => {
     const payload = [...chosen]
-      .map((busId) => ({
-        busId,
-        routeId: routeByBus[busId],
-        fleetNumber: fleet.find((b) => b._id === busId)?.fleetNumber,
-      }))
+      .map((busId) => {
+        const bus = fleet.find((b) => b._id === busId);
+
+        return {
+          busId,
+          routeId: routeByBus[busId],
+          fleetNumber: bus?.fleetNumber,
+          /*
+           * A one-person van takes no caretaker, whatever is picked above.
+           *
+           * The crew chosen here applies to every bus in the batch, and a
+           * mixed fleet is the normal case — four coaches and two minivans.
+           * Sending the caretaker to the vans would have the server refuse
+           * them as a conflict, and `createMany` reports a conflict as
+           * "already exists", so the morning's vans would silently not be
+           * created. `undefined` is dropped from the JSON body, which leaves
+           * the van's trip with a driver and no caretaker, which is the point.
+           */
+          ...(bus?.crewMode === 'DRIVER_ONLY' ? { caretakerId: undefined } : {}),
+        };
+      })
       .filter((b) => b.routeId);
 
     return tripsApi.createMany(payload, {
@@ -86,6 +144,7 @@ export function CreateTripsDrawer({ serviceDate: initialDate, onClose, onCreated
       tripType,
       ...(assigned.driverId ? { driverId: assigned.driverId } : {}),
       ...(assigned.caretakerId ? { caretakerId: assigned.caretakerId } : {}),
+      ...(allowOnHoliday ? { allowOnHoliday: true } : {}),
     });
   });
 
@@ -133,7 +192,11 @@ export function CreateTripsDrawer({ serviceDate: initialDate, onClose, onCreated
             <Button variant="cancel" onClick={onClose} disabled={save.loading}>
               Cancel
             </Button>
-            <Button onClick={submit} loading={save.loading} disabled={runnable.length === 0}>
+            <Button
+              onClick={submit}
+              loading={save.loading}
+              disabled={runnable.length === 0 || (Boolean(holiday) && !allowOnHoliday)}
+            >
               {runnable.length === 0
                 ? 'Choose a bus'
                 : `Create ${runnable.length} trip${runnable.length === 1 ? '' : 's'}`}
@@ -149,6 +212,19 @@ export function CreateTripsDrawer({ serviceDate: initialDate, onClose, onCreated
           {save.error && (
             <Alert variant="error" correlationId={save.error.correlationId}>
               {save.error.message}
+            </Alert>
+          )}
+
+          {holiday && (
+            <Alert variant="warning" title={`${holiday.name} is a declared holiday`}>
+              <p>The buses are not running that day, so no trips should normally exist for it.</p>
+              <Checkbox
+                className="mt-2"
+                label="Create them anyway"
+                hint="For an exception, such as an exam shuttle. It is recorded against the trip."
+                checked={allowOnHoliday}
+                onChange={(e) => setAllowOnHoliday(e.target.checked)}
+              />
             </Alert>
           )}
 
@@ -192,6 +268,11 @@ export function CreateTripsDrawer({ serviceDate: initialDate, onClose, onCreated
             <Select
               label="Caretaker"
               placeholder="Assign later"
+              hint={
+                vansChosen > 0
+                  ? `${vansChosen} driver-only vehicle${vansChosen === 1 ? '' : 's'} in this batch will be created without one.`
+                  : undefined
+              }
               value={assigned.caretakerId ?? ''}
               onChange={(e) => setAssigned((a) => ({ ...a, caretakerId: e.target.value }))}
               options={crew.caretakers.map((c) => ({

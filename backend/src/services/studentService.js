@@ -13,8 +13,9 @@
  * And `User.childStudentIds` is what authorization reads (`requireOwnChild`),
  * so a stale link is not a display bug — it decides who may watch a child's bus.
  */
-import mongoose from 'mongoose';
 import { Student } from '../models/Student.js';
+import { assertSeatAvailable } from './entitlementService.js';
+import { ENTITLEMENT } from '../constants/domain.js';
 import { User } from '../models/User.js';
 import { SchoolClass } from '../models/SchoolClass.js';
 import { studentRepo } from '../repositories/index.js';
@@ -26,8 +27,8 @@ import { AppError, notFound, conflict } from '../errors/AppError.js';
 import { ERROR_CODES } from '../constants/errorCodes.js';
 import { AUDIT_ACTION } from '../constants/domain.js';
 import { ROLES } from '../constants/roles.js';
-import { supportsTransactions } from '../config/db.js';
 import { asBoolean, asString, parseFilters } from '../utils/pagination.js';
+import { inTransaction } from '../utils/transaction.js';
 
 const crud = createCrudService({
   repo: studentRepo,
@@ -153,6 +154,9 @@ async function validateClass(ctx, { classId, sectionId }) {
 }
 
 export async function createStudent(ctx, data, { req } = {}) {
+  // `SA-10`. Here rather than on the route, so every path to a new student
+  // meets the same limit — including the bulk import `SC-20` will add.
+  await assertSeatAvailable(ctx.schoolId, ENTITLEMENT.STUDENTS);
   await validateClass(ctx, data);
   // Parents are linked afterwards, so both sides of the relationship are written together.
   const { parentUserIds: _ignored, ...safe } = data;
@@ -258,20 +262,6 @@ export async function unlinkParent(ctx, { studentId, parentUserId }, { req } = {
 
 /* -------------------------------------------------------------------------- */
 
-async function inTransaction(fn) {
-  if (!(await supportsTransactions())) return fn(null);
-
-  const session = await mongoose.startSession();
-  try {
-    let result;
-    await session.withTransaction(async () => {
-      result = await fn(session);
-    });
-    return result;
-  } finally {
-    await session.endSession();
-  }
-}
 
 export default {
   listStudents,

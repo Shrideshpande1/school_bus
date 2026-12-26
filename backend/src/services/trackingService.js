@@ -25,20 +25,94 @@ import { ERROR_CODES } from '../constants/errorCodes.js';
 import { PERMISSIONS } from '../constants/permissions.js';
 import { isTripActive, GPS_HEALTH, TRIP_ACTIVE_STATUSES } from '../constants/domain.js';
 import { logger } from '../config/logger.js';
+import { env } from '../config/env.js';
+import { claimOnce } from '../utils/idempotency.js';
+import { TenantRepository } from '../repositories/tenantRepository.js';
 
 const log = logger.child({ module: 'tracking' });
+
+/**
+ * How long a `clientEventId` is still recognised as a replay.
+ *
+ * Tied to the stale-critical threshold rather than given a number of its own,
+ * because that is the point at which the rest of the system has already given
+ * up on this bus: `jobs/gpsWatch.js` has raised GPS_SIGNAL_LOST and the map is
+ * showing the marker as dark. A fix arriving later than that describes a bus
+ * that has since been declared missing, and re-ingesting it would resurrect a
+ * position nobody should act on — so letting the key expire and accepting it as
+ * new is no worse than accepting it as new today.
+ */
+const PING_REPLAY_WINDOW_SECONDS = env.GPS_STALE_CRITICAL_SECONDS;
 
 /**
  * Accept a position report.
  *
  * @param {object} ctx     tenant context
- * @param {object} fix     { tripId, lat, lng, speed, heading, accuracy, deviceId, occurredAt }
+ * @param {object} fix     { tripId, lat, lng, speed, heading, accuracy, deviceId, clientEventId, occurredAt }
  * @param {object} options
  * @param {object} options.req
  * @param {{broadcast: Function}} [options.realtime] socket emitter; absent in tests
  */
 export async function ingest(ctx, fix, { req, realtime } = {}) {
-  const { trip, bus } = await authorizeFix(ctx, fix, req);
+  const { trip, bus, device } = await authorizeFix(ctx, fix, req);
+
+  /*
+   * A retry of a fix we have already taken.
+   *
+   * The crew app drops a failed position rather than queueing it, so most
+   * duplicates are not the app's doing: a flaky mobile connection that
+   * acknowledges the response after the handset has given up, a proxy retrying
+   * an idle-timed-out POST, a backgrounded tab firing its interval twice as the
+   * browser catches up. Each of those re-ran the whole fan-out — a Redis write,
+   * a candidate history sample, a geofence evaluation, a deviation tick — and,
+   * worst of all, re-broadcast an *older* position after a newer one had
+   * arrived, walking the bus backwards on the parents' map.
+   *
+   * The claim comes after authorisation, never before. A replay of a request
+   * this caller was never entitled to make must still be refused, and a key
+   * burnt by an unauthorised request would then collapse the legitimate one.
+   */
+  if (fix.clientEventId) {
+    const first = await claimOnce(
+      'ping',
+      `${ctx.schoolId}:${fix.clientEventId}`,
+      PING_REPLAY_WINDOW_SECONDS,
+    );
+
+    if (!first) {
+      /*
+       * A replay answers with what the bus is doing *now*, not with an echo of
+       * the fix that was dropped. The caller asked "where is this bus" as much
+       * as it said "here is a position", and an idempotent write must produce
+       * the same outcome as the original rather than an error.
+       */
+      const current = await locationService.getLiveLocation(trip.busId);
+
+      log.debug(
+        { tripId: String(trip._id), deviceId: fix.deviceId },
+        'Duplicate position report collapsed',
+      );
+
+      return {
+        accepted: true,
+        duplicate: true,
+        live: current
+          ? {
+              busId: String(trip.busId),
+              tripId: String(trip._id),
+              fleetNumber: bus.fleetNumber,
+              lat: current.lat,
+              lng: current.lng,
+              speed: current.speed,
+              heading: current.heading,
+              accuracy: current.accuracy,
+              health: current.health,
+              receivedAt: current.receivedAt,
+            }
+          : null,
+      };
+    }
+  }
 
   const enriched = {
     ...fix,
@@ -75,11 +149,11 @@ export async function ingest(ctx, fix, { req, realtime } = {}) {
    * each piece swallows its own errors. A device reporting every five seconds
    * should never be slowed by, or fail because of, a geofence query.
    */
-  void deriveFromFix(ctx, { trip, bus, fix, realtime }).catch((err) => {
+  void deriveFromFix(ctx, { trip, bus, device, fix, realtime }).catch((err) => {
     log.error({ err: err.message, tripId: String(trip._id) }, 'Post-ingest processing failed');
   });
 
-  return { accepted: true, live };
+  return { accepted: true, duplicate: false, live };
 }
 
 /**
@@ -87,7 +161,7 @@ export async function ingest(ctx, fix, { req, realtime } = {}) {
  *
  * Runs after the position is already stored and broadcast.
  */
-async function deriveFromFix(ctx, { trip, bus, fix, realtime }) {
+async function deriveFromFix(ctx, { trip, bus, device, fix, realtime }) {
   const routeId = trip.routeId;
 
   await Promise.allSettled([
@@ -98,7 +172,18 @@ async function deriveFromFix(ctx, { trip, bus, fix, realtime }) {
       ...fix,
     }),
 
-    deviceService.touchDevice(fix.deviceObjectId, { withLocation: true }),
+    /*
+     * The device `authorizeFix` already resolved, not a field off the request.
+     *
+     * This read `fix.deviceObjectId`, which the ping schema has never carried
+     * — `deviceId` is a string the crew device chooses, and the ObjectId only
+     * exists on the record looked up a few lines above. So every ping called
+     * `updateOne({ _id: undefined })`, which matches nothing: `lastSeenAt` and
+     * `lastLocationAt` were never written on any device, and
+     * `GET /tracking/devices/offline` therefore reported the entire fleet as
+     * offline for ever.
+     */
+    deviceService.touchDevice(device._id, { withLocation: true }),
 
     handleGeofences(ctx, { trip, bus, routeId, fix, realtime }),
 
@@ -269,19 +354,70 @@ async function authorizeFix(ctx, fix, req) {
  *
  * Returns null when the principal may see everything in their school.
  */
+/**
+ * The path a bus actually took, for whoever is entitled to see that bus.
+ *
+ * Tenant scoping is not enough here, and for a while it was all there was: the
+ * route gated on `live_location.view`, which a **parent** holds, and the read
+ * filtered on `{schoolId, tripId}` alone. Any parent who learned a trip id
+ * could download thirty days of any bus's movements — including buses none of
+ * their children have ever been on.
+ *
+ * `PROGRESS.md` records this exact bug being found and fixed on
+ * `/tracking/fleet`. The fix went in there and not here, which is what makes
+ * sharing `visibleBusIdsFor` the point rather than re-deriving the rule: one
+ * answer to "which buses may this person see", used everywhere it is asked.
+ *
+ * A trip outside the caller's reach answers **not found**, not forbidden —
+ * confirming that a trip exists is itself the thing being withheld.
+ */
+export async function tripPathFor(ctx, tripId, { principal } = {}) {
+  const trip = await Trip.findOne({
+    ...TenantRepository.identify(tripId),
+    schoolId: ctx.schoolId,
+  })
+    .select('_id busId')
+    .lean();
+
+  if (!trip) throw notFound('Trip');
+
+  const visible = await visibleBusIdsFor(ctx, principal);
+
+  // `null` is "the whole school"; a list is exhaustive, empty included.
+  if (visible && !visible.some((busId) => String(busId) === String(trip.busId))) {
+    throw notFound('Trip');
+  }
+
+  const points = await locationService.tripPath(ctx, trip._id);
+  return { points, distanceKm: locationService.pathDistanceKm(points) };
+}
+
 async function visibleBusIdsFor(ctx, principal) {
   if (!principal) return null;
 
-  // School staff: the whole fleet.
-  if (principal.permissions?.has?.(PERMISSIONS.TRIP_VIEW)) return null;
-
-  // A contractor administrator: their own vehicles.
+  /*
+   * A contractor administrator: their own vehicles.
+   *
+   * This test has to come before the staff test, and did not. A contractor
+   * holds `trip.view` — they are expected to see their own trips — so the
+   * clause below returned null for them and the whole fleet appeared on their
+   * live map, which is the one place the leak was visible as a moving dot.
+   *
+   * Preferring the already-resolved scope also means the bus set here and the
+   * bus set everywhere else come from the same query, rather than agreeing by
+   * coincidence.
+   */
   if (principal.contractorId) {
+    if (ctx.scope) return [...ctx.scope.busIds];
+
     const buses = await Bus.find({ schoolId: ctx.schoolId, contractorId: principal.contractorId })
       .select('_id')
       .lean();
     return buses.map((b) => b._id);
   }
+
+  // School staff: the whole fleet.
+  if (principal.permissions?.has?.(PERMISSIONS.TRIP_VIEW)) return null;
 
   /*
    * A parent: the buses their children are actually travelling on today, and

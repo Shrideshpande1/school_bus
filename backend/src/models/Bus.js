@@ -13,7 +13,7 @@
  * a school buys its own vehicle.
  */
 import mongoose from 'mongoose';
-import { BUS_OWNERSHIP, BUS_STATUS } from '../constants/domain.js';
+import { BUS_OWNERSHIP, BUS_STATUS, CREW_MODE } from '../constants/domain.js';
 import { publicId, PREFIX } from '../utils/publicId.js';
 import { expiringDocumentSchema } from './shared/staffFields.js';
 
@@ -93,6 +93,22 @@ const busSchema = new Schema(
      */
     defaultRouteId: { type: Schema.Types.ObjectId, ref: 'Route', default: null, index: true },
 
+    /**
+     * Whether this vehicle carries a caretaker at all.
+     *
+     * A declaration about the vehicle, not about today — which is why it lives
+     * here and not on the trip. A minivan is a one-person vehicle every day it
+     * runs, and a school should state that once rather than remember it every
+     * morning. Each trip snapshots the value in force when it was created, so
+     * converting a van to a two-crew bus in March does not restate January.
+     */
+    crewMode: {
+      type: String,
+      enum: Object.values(CREW_MODE),
+      default: CREW_MODE.DRIVER_AND_CARETAKER,
+      index: true,
+    },
+
     /** Usual crew. A trip records who actually drove it. */
     defaultDriverId: { type: Schema.Types.ObjectId, ref: 'Driver', default: null },
     defaultCaretakerId: { type: Schema.Types.ObjectId, ref: 'Caretaker', default: null },
@@ -145,9 +161,32 @@ busSchema.pre('validate', function enforceOwnership(next) {
   return next();
 });
 
+/**
+ * A driver-only vehicle has no caretaker to name.
+ *
+ * Enforced on the record rather than only in the form, because the crew mode is
+ * what grants the driver the manifest. Left to the form alone, a van could
+ * carry both a `DRIVER_ONLY` mode and a caretaker, and then two people would
+ * hold the same list with neither one owning it — exactly the ambiguity the
+ * single-owner rule exists to prevent.
+ */
+busSchema.pre('validate', function enforceCrewMode(next) {
+  if (this.crewMode === CREW_MODE.DRIVER_ONLY && this.defaultCaretakerId) {
+    return next(
+      new Error('A driver-only bus cannot have a caretaker. Clear the caretaker or change the crew mode.'),
+    );
+  }
+  return next();
+});
+
 busSchema.virtual('label').get(function label() {
   return `${this.fleetNumber} (${this.registrationNumber})`;
 });
+
+/** True when this vehicle runs with no caretaker and the driver owns the manifest. */
+busSchema.methods.isDriverOnly = function isDriverOnly() {
+  return this.crewMode === CREW_MODE.DRIVER_ONLY;
+};
 
 /** A bus that can be put on a trip today. */
 busSchema.methods.isOperable = function isOperable() {

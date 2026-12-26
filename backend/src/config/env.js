@@ -57,6 +57,17 @@ const schema = z.object({
   JWT_REFRESH_SECRET: secret,
   JWT_ACCESS_TTL: z.string().default('15m'),
   JWT_REFRESH_TTL_DAYS: int(30, { min: 1, max: 365 }),
+  /**
+   * How long a just-rotated refresh token still answers a replay.
+   *
+   * Two tabs restoring the same session present the same cookie at once: one
+   * wins the rotation and the other arrives holding a token that is already
+   * spent. That is a race, not a theft, and revoking the family for it signs
+   * the user out of a site they are actively using. Theft replays the token
+   * later than this, which is why detection still has teeth. 0 disables the
+   * tolerance and restores strict single-use.
+   */
+  REFRESH_REUSE_GRACE_SECONDS: int(30, { min: 0, max: 300 }),
   REFRESH_COOKIE_NAME: z.string().default('sb_rt'),
   COOKIE_SECURE: bool(false),
   COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
@@ -64,6 +75,32 @@ const schema = z.object({
 
   // GOOGLE — optional by design; absence disables the feature, it is not an error.
   GOOGLE_CLIENT_ID: z.string().optional(),
+
+  /*
+   * WEB PUSH (`PL-11`) — optional on the same terms as Google above.
+   *
+   * Without a key pair the app boots, the inbox and the live socket work
+   * exactly as they always have, and `pushService` declines every send. That is
+   * deliberate: push is a second delivery channel for a notification that is
+   * already stored and already shown in the app, so a deployment that has not
+   * generated keys loses a convenience, not a message. Refusing to start would
+   * take a school's whole transport system off the air over a nicety.
+   *
+   * Generate a pair with:
+   *   node -e "console.log(require('web-push').generateVAPIDKeys())"
+   *
+   * The private key is a signing key. It never leaves the server, never
+   * reaches a log line, and is never served to a client — `GET /push/key`
+   * returns the public half only.
+   */
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  /**
+   * Who the push service should contact about this application, as a `mailto:`
+   * or `https:` URL. The Web Push spec requires it in the signed JWT, and
+   * Firefox's push endpoint rejects a subscription outright without one.
+   */
+  VAPID_SUBJECT: z.string().default('mailto:ops@schooltransport.example'),
 
   // SECURITY
   RATE_LIMIT_WINDOW_MS: int(60_000, { min: 1000 }),
@@ -96,6 +133,33 @@ const schema = z.object({
   ROUTE_DEVIATION_GRACE_SECONDS: int(180, { min: 10 }),
   DEFAULT_STOP_GEOFENCE_METERS: int(100, { min: 20 }),
   LOCATION_HISTORY_RETENTION_DAYS: int(30, { min: 1 }),
+
+  // FILES (`PL-27`)
+  /**
+   * Where uploaded files are kept.
+   *
+   * `disk` in development and in tests; `s3` in production, behind the same
+   * seam. The provider is chosen here rather than sniffed at the call site so
+   * that a deployment misconfigured to write a child's medical form to a
+   * developer's laptop fails at startup instead of at upload.
+   */
+  STORAGE_DRIVER: z.enum(['disk', 's3']).default('disk'),
+  STORAGE_DISK_ROOT: z.string().default('./var/uploads'),
+  STORAGE_S3_BUCKET: z.string().optional(),
+  STORAGE_S3_REGION: z.string().optional(),
+  STORAGE_S3_ENDPOINT: z.string().optional(),
+  /** Megabytes. A scanned licence is ~2MB; a circular PDF rarely more than 10. */
+  UPLOAD_MAX_MB: int(15, { min: 1, max: 100 }),
+  /** How long a signed download link stays good for. Minutes. */
+  DOWNLOAD_URL_TTL_MINUTES: int(10, { min: 1, max: 1440 }),
+  /**
+   * Refuse to serve a file that has not been scanned.
+   *
+   * Off in development, where there is no scanner, and expected on in
+   * production. The hook exists either way so turning it on is configuration
+   * rather than a code change.
+   */
+  UPLOAD_REQUIRE_SCAN: bool(false),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -135,6 +199,32 @@ if (
 }
 if (raw.JWT_ACCESS_SECRET === raw.JWT_REFRESH_SECRET) {
   crossChecks.push('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ.');
+}
+/**
+ * Half a VAPID pair is not a configuration, it is a typo.
+ *
+ * Neither key set means push is off, which is supported. One key set means
+ * somebody intended push and got it wrong, and the failure would otherwise be
+ * silent and deferred: the browser would subscribe against a public key the
+ * server cannot sign for, every send would be rejected by the push service,
+ * and the only symptom would be parents quietly not receiving anything.
+ */
+if (Boolean(raw.VAPID_PUBLIC_KEY) !== Boolean(raw.VAPID_PRIVATE_KEY)) {
+  crossChecks.push(
+    'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set together, or both left unset to disable web push.',
+  );
+}
+/** An s3 driver with no bucket would fail at the first upload, not at boot. */
+if (raw.STORAGE_DRIVER === 's3' && !(raw.STORAGE_S3_BUCKET && raw.STORAGE_S3_REGION)) {
+  crossChecks.push('STORAGE_DRIVER=s3 requires STORAGE_S3_BUCKET and STORAGE_S3_REGION.');
+}
+/**
+ * Writing uploads to a local disk in production means they vanish with the
+ * container and are invisible to every other instance. A child's medical form
+ * is not something to discover that about later.
+ */
+if (raw.NODE_ENV === 'production' && raw.STORAGE_DRIVER === 'disk') {
+  crossChecks.push('STORAGE_DRIVER=disk is not usable in production — set s3.');
 }
 /**
  * A lowered password KDF cost is a test-suite affordance. Outside the test
@@ -178,6 +268,21 @@ export const env = Object.freeze({
 
   /** Google sign-in is a feature, not a requirement. */
   googleEnabled: Boolean(raw.GOOGLE_CLIENT_ID),
+
+  /** Nor is web push. Resolved once; nothing downstream tests the keys itself. */
+  pushEnabled: Boolean(raw.VAPID_PUBLIC_KEY && raw.VAPID_PRIVATE_KEY),
+
+  /** Resolved once: everything downstream asks the seam, not the variable. */
+  storage: Object.freeze({
+    driver: raw.STORAGE_DRIVER,
+    diskRoot: raw.STORAGE_DISK_ROOT,
+    bucket: raw.STORAGE_S3_BUCKET,
+    region: raw.STORAGE_S3_REGION,
+    endpoint: raw.STORAGE_S3_ENDPOINT,
+    maxBytes: raw.UPLOAD_MAX_MB * 1024 * 1024,
+    downloadTtlMs: raw.DOWNLOAD_URL_TTL_MINUTES * 60 * 1000,
+    requireScan: raw.UPLOAD_REQUIRE_SCAN,
+  }),
 
   cookie: Object.freeze({
     name: raw.REFRESH_COOKIE_NAME,

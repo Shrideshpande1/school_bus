@@ -11,7 +11,6 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
-  PageHeader,
 } from '../../components/ui/index.js';
 
 /**
@@ -43,10 +42,6 @@ export function FamilyPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="My children"
-        description={children.length === 1 ? "Today's transport" : `${children.length} children`}
-      />
 
       <ul className="space-y-3">
         {children.map((child) => (

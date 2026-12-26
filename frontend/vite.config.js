@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath, URL } from 'node:url';
 
+const apiTarget = process.env.API_PROXY_TARGET ?? 'http://localhost:5000';
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
 
@@ -19,9 +21,15 @@ export default defineConfig({
      * so the httpOnly refresh cookie behaves in development exactly as it will
      * behind Nginx in production — no SameSite surprises at deploy time.
      */
+    /*
+     * `API_PROXY_TARGET` overrides where the API lives, so a second stack can
+     * be run beside the first — which is what a browser driver needs when it
+     * has to be pointed at a rebuilt backend without stopping the one
+     * somebody is using.
+     */
     proxy: {
-      '/api': { target: 'http://localhost:5000', changeOrigin: true },
-      '/socket.io': { target: 'http://localhost:5000', ws: true, changeOrigin: true },
+      '/api': { target: apiTarget, changeOrigin: true },
+      '/socket.io': { target: apiTarget, ws: true, changeOrigin: true },
     },
   },
 
@@ -37,6 +45,9 @@ export default defineConfig({
           state: ['@reduxjs/toolkit', 'react-redux'],
           map: ['leaflet', 'react-leaflet'],
           charts: ['recharts'],
+          // The organisation canvas. Only one screen loads it, and it is the
+          // same size as the map, so it does not belong in the main bundle.
+          flow: ['@xyflow/react', '@dagrejs/dagre'],
         },
       },
     },

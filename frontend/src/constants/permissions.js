@@ -10,6 +10,7 @@
 export const PERMISSIONS = Object.freeze({
   CROSS_TENANT_ACCESS: 'platform.cross_tenant',
   PLATFORM_ANALYTICS_VIEW: 'platform.analytics.view',
+  PLATFORM_BROADCAST: 'platform.broadcast',
   SYSTEM_SETTINGS_MANAGE: 'system_settings.manage',
   ERROR_LOGS_VIEW: 'error_logs.view',
   SECURITY_LOGS_VIEW: 'security_logs.view',
@@ -98,11 +99,35 @@ export const PERMISSIONS = Object.freeze({
   EMERGENCY_RESOLVE: 'emergency.resolve',
 
   NOTIFICATION_VIEW: 'notification.view',
+  ANNOUNCEMENT_VIEW: 'announcement.view',
+  ANNOUNCEMENT_CREATE: 'announcement.create',
+  ANNOUNCEMENT_UPDATE: 'announcement.update',
+  ANNOUNCEMENT_PUBLISH: 'announcement.publish',
+  ANNOUNCEMENT_ACKNOWLEDGE: 'announcement.acknowledge',
+  TIMETABLE_VIEW: 'timetable.view',
+  TIMETABLE_PUBLISH: 'timetable.publish',
+  EVENT_VIEW: 'event.view',
+  EVENT_MANAGE: 'event.manage',
+  HOLIDAY_MANAGE: 'holiday.manage',
+  COMPLAINT_VIEW: 'complaint.view',
+  COMPLAINT_CREATE: 'complaint.create',
+  COMPLAINT_RESPOND: 'complaint.respond',
+  COMPLAINT_MANAGE: 'complaint.manage',
+  FILE_VIEW: 'file.view',
+  FILE_UPLOAD: 'file.upload',
+  FILE_MANAGE: 'file.manage',
+  CREW_MESSAGE_SEND: 'crew_message.send',
+  CREW_MESSAGE_VIEW: 'crew_message.view',
 
+  ORG_CHART_VIEW: 'org_chart.view',
   REPORTS_VIEW: 'reports.view',
   AUDIT_VIEW: 'audit.view',
   SUBSCRIPTION_VIEW: 'subscription.view',
   SUBSCRIPTION_MANAGE: 'subscription.manage',
+  SUBSCRIPTION_REQUEST: 'subscription.request',
+  PAYMENT_VIEW: 'payment.view',
+  PAYMENT_DECLARE: 'payment.declare',
+  PAYMENT_CONFIRM: 'payment.confirm',
 });
 
 export default PERMISSIONS;

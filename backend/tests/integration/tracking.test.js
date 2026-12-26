@@ -11,11 +11,13 @@
  * not another family's bus, not yesterday's.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { connectTestDb, closeTestDb, resetDb, seedTwoSchools } from '../helpers/fixtures.js';
+import { connectTestDb, closeTestDb, resetDb, seedTwoSchools, models } from '../helpers/fixtures.js';
+import { api, base, login } from '../helpers/api.js';
 import { assignStudent } from '../../src/services/transportAssignmentService.js';
 import { createTrip, submitChecklist, startTrip } from '../../src/services/tripService.js';
-import { ingest, fleetPositions } from '../../src/services/trackingService.js';
+import { ingest, fleetPositions, tripPathFor } from '../../src/services/trackingService.js';
 import * as locationService from '../../src/services/locationService.js';
+import { offlineDevices, enrolForTrip, revokeDevice } from '../../src/services/deviceService.js';
 import { evaluateDeviation, evaluateStopGeofences } from '../../src/services/geofenceService.js';
 import { canWatchBus, defaultRoomsFor } from '../../src/sockets/rooms.js';
 import { effectivePermissions } from '../../src/middleware/authenticate.js';
@@ -37,6 +39,7 @@ import {
   GEOFENCE_EVENT,
   TRIP_STATUS,
 } from '../../src/constants/domain.js';
+import { ERROR_CODES } from '../../src/constants/errorCodes.js';
 import { env } from '../../src/config/env.js';
 
 let fx;
@@ -148,6 +151,150 @@ const fixAt = (lat, lng, extra = {}) => ({
 
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Crew self-enrolment.
+ *
+ * `authorizeFix` refuses a fix from a device the school has never heard of, and
+ * nothing in the app registered the crew's own phone — `device.register` is an
+ * administrator's permission. So the publisher could not have worked no matter
+ * how correct it was, and no bus ever reported. These cover the narrowing that
+ * makes giving the crew this power safe: the bus comes off the trip, and the
+ * caller must be that trip's crew.
+ */
+describe('enrolForTrip', () => {
+  const newDeviceId = 'crew-phone-0001-abcdefgh';
+
+  it('lets this trip’s crew enrol an unknown phone, and a fix then succeeds', async () => {
+    const device = await enrolForTrip(
+      ctx,
+      { tripId: world.trip._id, deviceId: newDeviceId, label: 'Crew phone' },
+      { req: crewReq },
+    );
+
+    expect(device.deviceId).toBe(newDeviceId);
+    expect(String(device.busId)).toBe(String(world.bus._id));
+
+    const result = await ingest(
+      ctx,
+      { ...fixAt(18.405, 76.56), deviceId: newDeviceId },
+      { req: crewReq },
+    );
+    expect(result.accepted).toBe(true);
+  });
+
+  it('binds to the bus on the trip, never to a bus named in the request', async () => {
+    const other = await Bus.create({
+      schoolId: fx.schoolA._id,
+      fleetNumber: 'BUS-ELSEWHERE',
+      ownershipType: BUS_OWNERSHIP.SCHOOL,
+      registrationNumber: 'MH-24-ZZ-9999',
+      chassisNumber: 'OTHERCHASSIS-1',
+      capacity: 40,
+    });
+
+    const device = await enrolForTrip(
+      ctx,
+      { tripId: world.trip._id, deviceId: newDeviceId, busId: other._id },
+      { req: crewReq },
+    );
+
+    expect(String(device.busId)).toBe(String(world.bus._id));
+    expect(String(device.busId)).not.toBe(String(other._id));
+  });
+
+  /**
+   * Over HTTP, with what a browser actually sends.
+   *
+   * Every other test in this block calls `enrolForTrip` directly, which is
+   * why the defect below lived: the service was never wrong. The **route**
+   * allowed `platform` up to 60 characters and `BusDevice` allowed 40, so a
+   * crew phone enrolling with the first sixty characters of a real user
+   * agent passed validation and then failed Mongoose. The crew saw nothing,
+   * `authorizeFix` refused every subsequent fix, and the bus never moved on
+   * the parents' map.
+   *
+   * A field length two layers disagree about is a field that works in the
+   * tests and not in a browser, so this one goes through the wire.
+   */
+  it('enrols over HTTP with a real browser’s user agent', async () => {
+    /*
+     * Over the wire the crew check reads `staffId` off the token, not off a
+     * hand-built `req`. `buildTrackedTrip` uses a synthetic caretaker id, so
+     * the account has to be linked to it the way `linkStaffRecord` does in
+     * production before the principal is the crew on this trip.
+     */
+    await models.User.updateOne(
+      { _id: fx.caretakerA._id },
+      { $set: { staffId: world.caretakerStaffId } },
+    );
+
+    const crew = await login('caretaker@alpha.test');
+
+    const userAgent =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+      '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+
+    const res = await api()
+      .post(`${base}/tracking/device`)
+      .set('Authorization', `Bearer ${crew.accessToken}`)
+      .send({
+        tripId: String(world.trip._id),
+        deviceId: 'crew-phone-http-0001',
+        label: 'Crew phone',
+        // Exactly what `useTrackingPublisher` sends.
+        platform: userAgent.slice(0, 60),
+      });
+
+    expect(res.status).toBe(200);
+
+    const stored = await BusDevice.findOne({ deviceId: 'crew-phone-http-0001' }).lean();
+    expect(stored).toBeTruthy();
+    expect(stored.platform).toHaveLength(60);
+  });
+
+  it('refuses someone who is not the crew on that trip', async () => {
+    const stranger = { user: { id: String(fx.caretakerA._id), staffId: String(fx.schoolA._id) } };
+
+    await expect(
+      enrolForTrip(ctx, { tripId: world.trip._id, deviceId: newDeviceId }, { req: stranger }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.NO_ACTIVE_ASSIGNMENT });
+  });
+
+  /**
+   * Revocation is how a school stops a lost phone reporting. A path that let
+   * the phone undo that by asking again would make the control worthless.
+   */
+  it('does not let a revoked device re-enrol itself', async () => {
+    await revokeDevice(ctx, world.device._id, { reason: 'Lost', req: crewReq });
+
+    await expect(
+      enrolForTrip(
+        ctx,
+        { tripId: world.trip._id, deviceId: world.device.deviceId },
+        { req: crewReq },
+      ),
+    ).rejects.toMatchObject({ code: ERROR_CODES.DEVICE_REVOKED });
+  });
+
+  it('refuses a trip that is not running', async () => {
+    await Trip.updateOne({ _id: world.trip._id }, { $set: { status: TRIP_STATUS.COMPLETED } });
+
+    await expect(
+      enrolForTrip(ctx, { tripId: world.trip._id, deviceId: newDeviceId }, { req: crewReq }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.TRIP_NOT_ACTIVE });
+  });
+
+  it('never reaches a trip in another school', async () => {
+    await expect(
+      enrolForTrip(
+        { schoolId: String(fx.schoolB._id) },
+        { tripId: world.trip._id, deviceId: newDeviceId },
+        { req: crewReq },
+      ),
+    ).rejects.toMatchObject({ code: ERROR_CODES.NOT_FOUND });
+  });
+});
+
 describe('ingest', () => {
   it('stores the position in Redis and reports it as live', async () => {
     const result = await ingest(ctx, fixAt(18.405, 76.56, { speed: 32 }), { req: crewReq });
@@ -222,6 +369,122 @@ describe('ingest', () => {
     await expect(ingest(otherCtx, fixAt(18.405, 76.56), { req: crewReq })).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
+  });
+});
+
+/**
+ * Idempotency on `/tracking/ping` (`CA-09`).
+ *
+ * `CLAUDE.md` requires it for mobile event submission and this endpoint had
+ * none. The retries it collapses are mostly not the app's doing — a mobile
+ * connection that acknowledges after the handset has given up, a proxy
+ * replaying an idle-timed-out POST, a backgrounded tab firing two intervals at
+ * once as the browser catches up. Each re-ran the whole fan-out and, worst of
+ * all, re-broadcast an older position behind a newer one, walking the bus
+ * backwards on the parents' map.
+ *
+ * Unlike attendance this is held in Redis rather than by a unique index, for
+ * the reason in `utils/idempotency.js`: a duplicate position is a nuisance, not
+ * a correctness break, and the claim is deliberately fail-open.
+ */
+describe('a replayed position report', () => {
+  const key = 'ping-replay-key-0001';
+
+  it('is accepted once and collapsed thereafter', async () => {
+    const fix = { ...fixAt(18.405, 76.56, { speed: 30 }), clientEventId: key };
+
+    const first = await ingest(ctx, fix, { req: crewReq });
+    const second = await ingest(ctx, fix, { req: crewReq });
+
+    expect(first.accepted).toBe(true);
+    expect(first.duplicate).toBe(false);
+
+    // A replay is a success, not an error: it must produce the same outcome.
+    expect(second.accepted).toBe(true);
+    expect(second.duplicate).toBe(true);
+  });
+
+  /**
+   * The symptom that made this worth fixing. Without the claim, the stale fix
+   * arriving second overwrites the fresher one and the marker jumps back.
+   */
+  it('does not walk the bus backwards when a stale fix arrives late', async () => {
+    const stale = { ...fixAt(18.400, 76.56), clientEventId: key };
+
+    await ingest(ctx, stale, { req: crewReq });
+    await ingest(ctx, { ...fixAt(18.415, 76.56), clientEventId: 'ping-replay-key-0002' }, { req: crewReq });
+
+    // The same stale fix, retried by a proxy after the newer one landed.
+    await ingest(ctx, stale, { req: crewReq });
+
+    const live = await locationService.getLiveLocation(world.bus._id);
+    expect(live.lat).toBeCloseTo(18.415, 5);
+  });
+
+  it('answers a replay with where the bus is now, not with the fix it dropped', async () => {
+    const fix = { ...fixAt(18.405, 76.56), clientEventId: key };
+
+    await ingest(ctx, fix, { req: crewReq });
+    const replay = await ingest(ctx, fix, { req: crewReq });
+
+    expect(replay.live.lat).toBeCloseTo(18.405, 5);
+    expect(replay.live.fleetNumber).toBe(world.bus.fleetNumber);
+  });
+
+  /**
+   * The claim is taken after authorisation, never before — otherwise a request
+   * the caller was never entitled to make would burn the key and collapse the
+   * legitimate one behind it.
+   */
+  it('does not let an unauthorised attempt burn the key', async () => {
+    const fix = { ...fixAt(18.405, 76.56), clientEventId: key };
+
+    await expect(
+      ingest({ schoolId: String(fx.schoolB._id) }, fix, { req: crewReq }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    const accepted = await ingest(ctx, fix, { req: crewReq });
+    expect(accepted.duplicate).toBe(false);
+  });
+
+  /** Two schools reusing the same key is two different buses, not a replay. */
+  it('scopes the key to the school', async () => {
+    const other = await buildTrackedTrip(fx.schoolB._id);
+    const otherCtx = { schoolId: String(fx.schoolB._id) };
+    const otherReq = { user: { id: String(fx.adminB._id), staffId: other.caretakerStaffId } };
+
+    await ingest(ctx, { ...fixAt(18.405, 76.56), clientEventId: key }, { req: crewReq });
+
+    const theirs = await ingest(
+      otherCtx,
+      {
+        tripId: other.trip._id,
+        deviceId: other.device.deviceId,
+        lat: 18.405,
+        lng: 76.56,
+        accuracy: 10,
+        clientEventId: key,
+      },
+      { req: otherReq },
+    );
+
+    expect(theirs.duplicate).toBe(false);
+  });
+
+  /**
+   * The field is optional on purpose. The simulator, the browser drivers and
+   * any crew phone running yesterday's bundle all post without one, and making
+   * it required would have taken every one of those buses off the map.
+   */
+  it('still accepts a fix that carries no key at all', async () => {
+    const first = await ingest(ctx, fixAt(18.405, 76.56), { req: crewReq });
+    const second = await ingest(ctx, fixAt(18.406, 76.56), { req: crewReq });
+
+    expect(first.duplicate).toBe(false);
+    expect(second.duplicate).toBe(false);
+
+    const live = await locationService.getLiveLocation(world.bus._id);
+    expect(live.lat).toBeCloseTo(18.406, 5);
   });
 });
 
@@ -602,5 +865,188 @@ describe('socket room authorization', () => {
     expect(await canWatchBus(principalFor(fx.parentA), world.bus._id)).toMatchObject({
       allowed: false,
     });
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A ping records that the device was heard from.
+ *
+ * Every ping used to call `touchDevice(fix.deviceObjectId)`, and the ping
+ * schema has never carried a `deviceObjectId` — `deviceId` is a string the
+ * device chooses, and the ObjectId exists only on the record resolved during
+ * authorization. So the filter was `{ _id: undefined }`, which matches
+ * nothing: no device was ever stamped, and `/tracking/devices/offline`
+ * therefore reported the whole fleet as offline for ever.
+ */
+describe('a ping marks the device as heard from', () => {
+  /*
+   * `ingest` fires its derived work — history sampling, geofences, this stamp
+   * — without awaiting it, so the response is not delayed by them. A test of
+   * the wiring therefore has to wait for the side effect rather than for the
+   * call.
+   */
+  const until = async (check, { tries = 40, every = 25 } = {}) => {
+    for (let i = 0; i < tries; i += 1) {
+      if (await check()) return true;
+      await new Promise((resolve) => setTimeout(resolve, every));
+    }
+    return false;
+  };
+
+  it('stamps lastSeenAt and lastLocationAt on the device that sent it', async () => {
+    const before = await BusDevice.findById(world.device._id).lean();
+    expect(before.lastSeenAt ?? null).toBeNull();
+
+    await ingest(ctx, fixAt(18.405, 76.56), { req: crewReq });
+
+    const stamped = await until(async () => {
+      const row = await BusDevice.findById(world.device._id).lean();
+      return Boolean(row.lastSeenAt);
+    });
+    expect(stamped).toBe(true);
+
+    const after = await BusDevice.findById(world.device._id).lean();
+    expect(after.lastSeenAt).toBeInstanceOf(Date);
+    expect(after.lastLocationAt).toBeInstanceOf(Date);
+  });
+
+  it('leaves every other device alone', async () => {
+    const untouched = await BusDevice.create({
+      schoolId: fx.schoolA._id,
+      busId: world.bus._id,
+      deviceId: 'device-untouched-abcdefgh',
+      label: 'Spare phone',
+    });
+
+    await ingest(ctx, fixAt(18.405, 76.56), { req: crewReq });
+    await until(async () => Boolean((await BusDevice.findById(world.device._id).lean()).lastSeenAt));
+
+    /*
+     * A filter built from an undefined id matched nothing here, but is one
+     * small change away from matching *everything* — which on this collection
+     * would be a cross-tenant write. Asserting the neighbour is untouched is
+     * what stops that coming back.
+     */
+    const after = await BusDevice.findById(untouched._id).lean();
+    expect(after.lastSeenAt ?? null).toBeNull();
+  });
+
+  it('stops reporting the device as offline once it has pinged', async () => {
+    const quiet = await offlineDevices(ctx);
+    expect(quiet.map((d) => d.deviceId)).toContain(world.device.deviceId);
+
+    await ingest(ctx, fixAt(18.405, 76.56), { req: crewReq });
+    await until(async () => Boolean((await BusDevice.findById(world.device._id).lean()).lastSeenAt));
+
+    const after = await offlineDevices(ctx);
+    expect(after.map((d) => d.deviceId)).not.toContain(world.device.deviceId);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The path a bus actually took.
+ *
+ * The route gates on `live_location.view`, which a **parent** holds — and
+ * holding it for their own child's bus is not holding it for every bus in the
+ * school. The read used to filter on `{schoolId, tripId}` alone, so any parent
+ * who learned a trip id could download thirty days of any vehicle's movements.
+ *
+ * `PROGRESS.md` records the identical bug being found and fixed on
+ * `/tracking/fleet`. The fix went in there and not here, which is why these are
+ * role by role rather than one happy path.
+ */
+describe('reading the path a bus took', () => {
+  const principalFor = (userDoc, overrides = {}) => ({
+    id: String(userDoc._id),
+    role: userDoc.role,
+    schoolId: userDoc.schoolId ? String(userDoc.schoolId) : null,
+    contractorId: null,
+    childStudentIds: [],
+    permissions: effectivePermissions(userDoc),
+    ...overrides,
+  });
+
+  /**
+   * Two samples. Written through the sampler directly rather than through
+   * `ingest`, which fires it without awaiting — the subject here is who may
+   * read a path, not how one comes to exist.
+   */
+  const layDownAPath = async () => {
+    const fix = { busId: world.bus._id, tripId: world.trip._id, lat: 18.405, lng: 76.56 };
+
+    await locationService.maybeRecordHistory(ctx, fix);
+    await redis.del(keys.busLocationHistoryMark(world.bus._id));
+    await locationService.maybeRecordHistory(ctx, { ...fix, lat: 18.407, lng: 76.562 });
+  };
+
+  it('gives a school administrator any trip in their school', async () => {
+    await layDownAPath();
+
+    const { points, distanceKm } = await tripPathFor(ctx, world.trip._id, {
+      principal: principalFor(fx.adminA),
+    });
+
+    expect(points.length).toBeGreaterThan(0);
+    expect(distanceKm).toBeGreaterThan(0);
+  });
+
+  it('gives a parent the path of the bus their own child is on', async () => {
+    await layDownAPath();
+
+    const parent = principalFor(fx.parentA, { childStudentIds: [String(world.student._id)] });
+    const { points } = await tripPathFor(ctx, world.trip._id, { principal: parent });
+
+    expect(points.length).toBeGreaterThan(0);
+  });
+
+  it('refuses a parent whose children are on no bus at all', async () => {
+    await layDownAPath();
+
+    // Not forbidden but not found: that the trip exists is itself withheld.
+    await expect(
+      tripPathFor(ctx, world.trip._id, { principal: principalFor(fx.parentA) }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.NOT_FOUND });
+  });
+
+  it('refuses a parent the path of a bus their child is not on', async () => {
+    await layDownAPath();
+
+    const stranger = await Student.create({
+      schoolId: fx.schoolA._id,
+      admissionNumber: 'ADM-STRANGER',
+      firstName: 'Someone',
+      lastName: 'Else',
+      classId: world.schoolClass._id,
+    });
+
+    const parent = principalFor(fx.parentA, { childStudentIds: [String(stranger._id)] });
+
+    await expect(
+      tripPathFor(ctx, world.trip._id, { principal: parent }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.NOT_FOUND });
+  });
+
+  it('refuses a contractor a vehicle that is not theirs', async () => {
+    await layDownAPath();
+
+    const rival = principalFor(fx.adminA, { contractorId: String(world.bus._id) });
+
+    await expect(
+      tripPathFor(ctx, world.trip._id, { principal: rival }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.NOT_FOUND });
+  });
+
+  it('never reaches another school', async () => {
+    await layDownAPath();
+
+    const theirs = { schoolId: String(fx.schoolB._id) };
+
+    await expect(
+      tripPathFor(theirs, world.trip._id, { principal: principalFor(fx.adminB) }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.NOT_FOUND });
   });
 });

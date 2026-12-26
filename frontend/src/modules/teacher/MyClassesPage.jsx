@@ -7,13 +7,13 @@ import { useAuth } from '../../hooks/useAuth.js';
 import {
   Badge,
   Card,
-  CardBody,
-  CardHeader,
+  ListCard,
+  ListSummary,
+  ListToolbar,
   EmptyState,
   ErrorState,
   LoadingState,
   PageHeader,
-  Tabs,
 } from '../../components/ui/index.js';
 
 /**
@@ -66,32 +66,21 @@ export function MyClassesPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="My classes"
-        description={`${classes.length} class${classes.length === 1 ? '' : 'es'} · ${user?.school?.name ?? ''}`}
-      />
-
-      {classes.length > 1 && (
-        <Tabs
-          tabs={tabs}
-          value={String(current._id)}
-          onChange={setActive}
-          label="Your classes"
-          panelId="class-panel"
-        />
-      )}
-
       <div id="class-panel" role="tabpanel" tabIndex={-1}>
-        <Card>
-          <CardHeader
-            title={current.name}
-            action={
-              <span className="text-sm text-gray-500 dark:text-gray-400">
-                {travelling.length} of {current.students.length} use transport
-              </span>
-            }
+        <ListCard>
+          <ListToolbar
+            tabs={classes.length > 1 ? tabs : undefined}
+            activeTab={String(current._id)}
+            onTabChange={setActive}
+            tabsLabel="Your classes"
+            panelId="class-panel"
           />
-          <CardBody className="p-0">
+          <ListSummary
+            summary={[
+              { label: 'Students', value: current.students.length, tone: 'info', icon: Users },
+              { label: 'Use transport', value: travelling.length, tone: 'ok', icon: BusIcon },
+            ]}
+          />
             {current.students.length === 0 ? (
               <EmptyState icon={Users} title="No students in this class yet" />
             ) : (
@@ -101,8 +90,7 @@ export function MyClassesPage() {
                 ))}
               </ul>
             )}
-          </CardBody>
-        </Card>
+        </ListCard>
       </div>
     </div>
   );

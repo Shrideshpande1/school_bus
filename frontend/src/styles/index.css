@@ -64,6 +64,43 @@
   --color-status-idle-dk: #94a3b8;
   --color-status-idle-bg-dk: #1e293b;
 
+  /* Row actions.
+     Every action in a table is a bare icon with no label, so colour is what
+     separates editing from deleting at a glance. The colour lives in the hover
+     tint rather than the icon, because a row of permanently coloured icons is
+     louder than the data it sits beside — the table should read as rows, not as
+     a row of buttons.
+     These are the one place to change to restyle every action in the product. */
+  --color-action-edit: #4076f2;
+  --color-action-edit-bg: #eaf0fe;
+  --color-action-edit-dk: #8cacf7;
+  --color-action-edit-bg-dk: #1f3064;
+
+  --color-action-delete: #dc2626;
+  --color-action-delete-bg: #fef2f2;
+  --color-action-delete-dk: #f87171;
+  --color-action-delete-bg-dk: #450a0a;
+
+  --color-action-view: #475569;
+  --color-action-view-bg: #f1f5f9;
+  --color-action-view-dk: #cbd5e1;
+  --color-action-view-bg-dk: #334155;
+
+  --color-action-manage: #7c3aed;
+  --color-action-manage-bg: #f5f3ff;
+  --color-action-manage-dk: #c4b5fd;
+  --color-action-manage-bg-dk: #2e1065;
+
+  --color-action-approve: #16a34a;
+  --color-action-approve-bg: #f0fdf4;
+  --color-action-approve-dk: #4ade80;
+  --color-action-approve-bg-dk: #052e16;
+
+  --color-action-flag: #d97706;
+  --color-action-flag-bg: #fffbeb;
+  --color-action-flag-dk: #fbbf24;
+  --color-action-flag-bg-dk: #451a03;
+
   /* The sidebar's own surface. "Classic Dark" from the reference's sidebar
      options — it reads as chrome rather than content in both modes, which is
      what keeps the page itself the thing you look at. */

@@ -1,15 +1,8 @@
 import clsx from 'clsx';
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  ChevronLeft,
-  ChevronRight,
-  RefreshCw,
-  Search,
-} from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { LoadingState, EmptyState, ErrorState } from './Feedback.jsx';
 import { Button, IconButton } from './Button.jsx';
+import { ListCard, ListSummary, ListToolbar } from './ListShell.jsx';
 
 /**
  * Table with search, pagination and the four states every list needs:
@@ -20,15 +13,6 @@ import { Button, IconButton } from './Button.jsx';
  * who use these screens are as likely to be on a phone as at a desk — so small
  * screens get stacked cards built from the same column definitions.
  */
-/** Chip accents, reusing the product's status vocabulary rather than new colours. */
-const SUMMARY_TONES = {
-  idle: 'text-gray-400 dark:text-gray-500',
-  ok: 'text-status-ok dark:text-status-ok-dk',
-  warn: 'text-status-warn dark:text-status-warn-dk',
-  danger: 'text-status-danger dark:text-status-danger-dk',
-  info: 'text-brand-500',
-};
-
 export function DataTable({
   columns,
   items,
@@ -69,9 +53,23 @@ export function DataTable({
   summary,
   /** Right-hand toolbar slot — an Add button, a view toggle, an export. */
   actions,
+  /**
+   * A tab strip for the band itself — `[{ value, label, count? }]`.
+   *
+   * Tabs that switch which rows a table shows belong *to* that table, so they
+   * sit on its toolbar row rather than floating above the box. A strip on the
+   * page background and a separate card of rows reads as two things; moving a
+   * tab then looks like it might replace the whole screen rather than refill
+   * the list underneath it.
+   */
+  tabs,
+  activeTab,
+  onTabChange,
+  tabsLabel = 'Sections',
+  panelId,
+  /** Narrowing controls for the toolbar — see `ListToolbar`'s `filters`. */
+  filters,
 }) {
-  const showControls = Boolean(onSearch || toolbar || onRefresh || actions);
-
   /** `name` → `-name` → unsorted, which is what a third click should do. */
   const toggleSort = (key) => {
     if (!onSort) return;
@@ -88,72 +86,24 @@ export function DataTable({
       totals and then a third box of rows reads as three unrelated things that
       happen to be stacked. A list is one object, and its controls belong to it.
     */
-    <div className="overflow-hidden rounded border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800">
-      {showControls && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 px-3 py-2 dark:border-gray-700">
-          {onSearch && (
-            <div className="relative min-w-0 flex-1 sm:max-w-xs">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={searchValue ?? ''}
-                onChange={(e) => onSearch(e.target.value)}
-                placeholder={searchPlaceholder}
-                aria-label={searchPlaceholder}
-                className="block w-full rounded-sm border border-gray-300 bg-white py-1 pl-8 pr-2 text-sm placeholder:text-gray-400 focus:border-brand-400 focus:outline-none dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
-              />
-            </div>
-          )}
+    <ListCard>
+      <ListToolbar
+        tabs={tabs}
+        activeTab={activeTab}
+        onTabChange={onTabChange}
+        tabsLabel={tabsLabel}
+        panelId={panelId}
+        onSearch={onSearch}
+        searchValue={searchValue}
+        searchPlaceholder={searchPlaceholder}
+        filters={filters}
+        toolbar={toolbar}
+        actions={actions}
+        onRefresh={onRefresh}
+        refreshing={refreshing}
+      />
 
-          {toolbar && <div className="flex items-center gap-2">{toolbar}</div>}
-
-          <div className="ml-auto flex items-center gap-1">
-            {actions}
-            {onRefresh && (
-              <IconButton
-                icon={RefreshCw}
-                label="Refresh"
-                variant="secondary"
-                size="sm"
-                onClick={onRefresh}
-                disabled={refreshing}
-                className={refreshing ? 'animate-spin' : undefined}
-              />
-            )}
-          </div>
-        </div>
-      )}
-
-      {summary?.length > 0 && (
-        <div className="flex flex-wrap border-b border-gray-200 dark:border-gray-700">
-          {summary.map((chip) => (
-            <div
-              key={chip.label}
-              className="flex items-center gap-1.5 border-r border-gray-200 px-3 py-1.5 last:border-r-0 dark:border-gray-700"
-            >
-              {chip.icon && (
-                <chip.icon
-                  className={clsx('size-3.5 shrink-0', SUMMARY_TONES[chip.tone] ?? SUMMARY_TONES.idle)}
-                  aria-hidden="true"
-                />
-              )}
-              {/* One line, as the reference has it: label, value, count. */}
-              <span className="text-xs text-gray-500 dark:text-gray-400">{chip.label}</span>
-              <span className="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
-                {chip.value}
-              </span>
-              {chip.count != null && (
-                <span className="text-xs tabular-nums text-gray-400 dark:text-gray-500">
-                  ({chip.count})
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+      <ListSummary summary={summary} />
 
       <div>
         {error && <ErrorState error={error} onRetry={onRetry} className="m-4" />}
@@ -196,7 +146,7 @@ export function DataTable({
                             active ? (descending ? 'descending' : 'ascending') : undefined
                           }
                           className={clsx(
-                            'sticky top-0 z-10 bg-gray-100 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider',
+                            'sticky top-0 z-10 bg-gray-100 px-4 py-2.5 text-xs font-semibold',
                             'text-gray-700 shadow-[inset_0_-1px_0_theme(colors.gray.300)]',
                             'dark:bg-gray-700 dark:text-gray-200 dark:shadow-[inset_0_-1px_0_theme(colors.gray.600)]',
                             col.align === 'right' && 'text-right',
@@ -208,7 +158,7 @@ export function DataTable({
                               type="button"
                               onClick={() => toggleSort(col.sortKey)}
                               className={clsx(
-                                'group inline-flex items-center gap-1 uppercase tracking-wider',
+                                'group inline-flex items-center gap-1',
                                 'hover:text-brand-600 dark:hover:text-brand-400',
                                 active && 'text-brand-600 dark:text-brand-400',
                               )}
@@ -267,33 +217,50 @@ export function DataTable({
               </table>
             </div>
 
-            {/* Phone: the same columns, stacked. */}
+            {/*
+              Phone: the same columns, stacked.
+
+              The card is only a button when there is something to click. It
+              used to be a *disabled* button when there was not — which is both
+              pointless and, on any table whose actions are not hidden here,
+              invalid: a row action is itself a button, and a button cannot
+              contain one.
+            */}
             <ul className="divide-y divide-gray-100 sm:hidden dark:divide-gray-700">
-              {items.map((row) => (
-                <li key={rowKey(row)}>
-                  <button
-                    type="button"
-                    onClick={onRowClick ? () => onRowClick(row) : undefined}
-                    disabled={!onRowClick}
-                    className="w-full px-4 py-3 text-left disabled:cursor-default"
-                  >
-                    <dl className="space-y-1">
-                      {columns
-                        .filter((col) => !col.hideOnMobile)
-                        .map((col) => (
-                          <div key={col.key} className="flex items-baseline justify-between gap-3">
-                            <dt className="shrink-0 text-xs uppercase tracking-wider text-gray-400 dark:text-gray-500">
-                              {col.header}
-                            </dt>
-                            <dd className="min-w-0 text-right text-sm text-gray-900 dark:text-gray-100">
-                              {col.render(row)}
-                            </dd>
-                          </div>
-                        ))}
-                    </dl>
-                  </button>
-                </li>
-              ))}
+              {items.map((row) => {
+                const fields = (
+                  <dl className="space-y-1">
+                    {columns
+                      .filter((col) => !col.hideOnMobile)
+                      .map((col) => (
+                        <div key={col.key} className="flex items-baseline justify-between gap-3">
+                          <dt className="shrink-0 text-xs text-gray-400 dark:text-gray-500">
+                            {col.header}
+                          </dt>
+                          <dd className="min-w-0 text-right text-sm text-gray-900 dark:text-gray-100">
+                            {col.render(row)}
+                          </dd>
+                        </div>
+                      ))}
+                  </dl>
+                );
+
+                return (
+                  <li key={rowKey(row)}>
+                    {onRowClick ? (
+                      <button
+                        type="button"
+                        onClick={() => onRowClick(row)}
+                        className="w-full px-4 py-3 text-left"
+                      >
+                        {fields}
+                      </button>
+                    ) : (
+                      <div className="px-4 py-3">{fields}</div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </>
         )}
@@ -307,7 +274,7 @@ export function DataTable({
           {meta.pageCount > 1 && <Pagination meta={meta} onPage={onPage} />}
         </div>
       )}
-    </div>
+    </ListCard>
   );
 }
 

@@ -4,7 +4,7 @@
  * Feature modules import from here, never from the individual files, so a
  * component can be reorganised without touching every screen that uses it.
  */
-export { Button, IconButton } from './Button.jsx';
+export { Button, IconButton, ActionIcon } from './Button.jsx';
 export { Field, Input, Select, Textarea, Checkbox } from './Field.jsx';
 export {
   Spinner,
@@ -21,3 +21,4 @@ export { Modal, ConfirmDialog } from './Modal.jsx';
 export { Drawer } from './Drawer.jsx';
 export { DataTable, Pagination, NameCell, IdCell, RowActions } from './DataTable.jsx';
 export { Tabs } from './Tabs.jsx';
+export { ListCard, ListToolbar, ListSummary } from './ListShell.jsx';

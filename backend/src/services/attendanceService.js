@@ -16,12 +16,12 @@
  * Every write runs in a transaction so the immutable event and the derived
  * manifest row either both land or neither does.
  */
-import mongoose from 'mongoose';
 import { AttendanceEvent } from '../models/AttendanceEvent.js';
 import { TripStudent } from '../models/TripStudent.js';
 import { Trip } from '../models/Trip.js';
 import { RouteStop } from '../models/RouteStop.js';
 import { recordAudit } from './auditService.js';
+import { assertMayWorkManifest } from './crewAuthority.js';
 import { notify } from './notificationService.js';
 import {
   AppError,
@@ -29,6 +29,7 @@ import {
   conflict,
   studentNotAssigned,
   tripNotActive,
+  forbidden,
 } from '../errors/AppError.js';
 import { ERROR_CODES } from '../constants/errorCodes.js';
 import {
@@ -38,26 +39,12 @@ import {
   NOTIFICATION_EVENT,
   isTripActive,
 } from '../constants/domain.js';
-import { supportsTransactions } from '../config/db.js';
 import { toPoint } from '../utils/geo.js';
 import { logger } from '../config/logger.js';
+import { inTransaction } from '../utils/transaction.js';
 
 const log = logger.child({ module: 'attendance' });
 
-async function inTransaction(fn) {
-  if (!(await supportsTransactions())) return fn(null);
-
-  const session = await mongoose.startSession();
-  try {
-    let result;
-    await session.withTransaction(async () => {
-      result = await fn(session);
-    });
-    return result;
-  } finally {
-    await session.endSession();
-  }
-}
 
 const isDuplicateKey = (err) => err?.code === 11000;
 
@@ -109,7 +96,7 @@ async function record(ctx, params, { req } = {}) {
 
   return inTransaction(async (session) => {
     const trip = await Trip.findOne({ _id: tripId, schoolId: ctx.schoolId })
-      .select('status busId publicId tripType')
+      .select('status busId publicId tripType crewMode driverId')
       .populate('busId', 'fleetNumber')
       .session(session)
       .lean();
@@ -119,6 +106,13 @@ async function record(ctx, params, { req } = {}) {
     if (trip?.busId?._id) trip.busId = trip.busId._id;
 
     if (!trip) throw notFound('Trip');
+
+    /*
+     * A driver may only do this on a vehicle that carries nobody else, and only
+     * on their own run. Checked here rather than on the route because the route
+     * does not know which trip is being written to — see `crewAuthority.js`.
+     */
+    assertMayWorkManifest(ctx, trip);
 
     /*
      * Re-check for a replay inside the transaction, and before the manifest
@@ -439,6 +433,18 @@ export async function syncOfflineEvents(ctx, events, { req } = {}) {
 
 /** Every attendance event for a trip, in order. The trip's attendance record. */
 export function tripEvents(ctx, tripId) {
+  /*
+   * The same boundary the trip manifest sits behind.
+   *
+   * A contractor administrator holds `trip.view`, which is what this endpoint
+   * is gated on, and these events name children and the stops they got off
+   * at. They hold no student permission anywhere else in the product; this
+   * read was the way round that.
+   */
+  if (ctx.scope?.contractorId) {
+    throw forbidden('Attendance records are not available to contractors.');
+  }
+
   return AttendanceEvent.find({ schoolId: ctx.schoolId, tripId })
     .sort({ occurredAt: 1 })
     .lean();

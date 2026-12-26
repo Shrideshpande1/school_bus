@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import clsx from 'clsx';
-import { Bus, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react';
+import { Bus, LogOut, Menu, X } from 'lucide-react';
 
 import { useAuth, usePermission } from '../hooks/useAuth.js';
 import { logout, selectTenant } from '../store/authSlice.js';
@@ -11,6 +10,9 @@ import { roleLabel } from '../constants/roles.js';
 import { IconButton } from '../components/ui/index.js';
 import { ToastRegion } from '../components/layout/ToastRegion.jsx';
 import { ThemeToggle } from '../components/layout/ThemeToggle.jsx';
+import { NotificationBell } from '../components/layout/NotificationBell.jsx';
+import { SubscriptionBanner } from '../components/layout/SubscriptionBanner.jsx';
+import { SideNav } from '../components/layout/SideNav.jsx';
 import { SchoolSwitcher } from '../modules/platform/SchoolSwitcher.jsx';
 import { PERMISSIONS as P } from '../constants/permissions.js';
 
@@ -18,18 +20,23 @@ import { PERMISSIONS as P } from '../constants/permissions.js';
  * Shell for the desk-based portals: school admin, transport manager, contractor,
  * teacher and the system admin.
  *
- * The navigation runs **across the top**, as the reference does, rather than
- * down a sidebar. On a transport desk the content is the point — a fleet table
- * is wide and a live map wants every pixel — and a 256px rail spends a seventh
- * of a 1360px screen on eleven links somebody learns in a day. Moving it up
- * returns that width to the thing being looked at.
+ * The navigation runs **down the left**, grouped, with each group a dropdown
+ * that opens and closes.
  *
- * The sections still exist in the definition and still carry their permissions;
- * they are flattened into one row here. A contractor and a school admin reach
- * the same component and see different links.
+ * It ran across the top until this change, on the argument that a transport
+ * desk is about the content — a fleet table is wide, a live map wants every
+ * pixel — and that a rail spends a seventh of the screen on links somebody
+ * learns in a day. That argument held while there were a handful of links. It
+ * stopped holding at seventeen: the row had to scroll sideways behind two
+ * chevrons, which meant the navigation was both taking the width *and* hiding
+ * itself, and the groups the route table declares were flattened away on the
+ * one screen size that had room to show them.
  *
- * Below `lg` it becomes a drawer, because eleven links do not fit across a
- * phone.
+ * A rail restores the grouping, costs a fixed 256px rather than a scroll, and
+ * leaves `max-w-[1400px]` of content beside it on the 1360px screens these
+ * portals are used on.
+ *
+ * Below `lg` the same rail is the drawer it always was.
  */
 export function AppLayout({ navigation = [], title }) {
   const dispatch = useDispatch();
@@ -56,12 +63,71 @@ export function AppLayout({ navigation = [], title }) {
           (!item.permissions || canAny(...item.permissions)) &&
           // `roles` narrows an item to the role it was built for — see the
           // comment on "My classes" in router/index.jsx.
-          (!item.roles || item.roles.includes(user?.role)),
+          (!item.roles || item.roles.includes(user?.role)) &&
+          /*
+           * `notRoles` is the other direction, and it exists for a different
+           * reason. `roles` is for a screen built *for* one role; this is for
+           * a screen a role has the permission to open and no reason to —
+           * a haulage firm holds `contractor.view` because it reads its own
+           * record, and a "Contractors" directory containing exactly one row,
+           * itself, is the clearest symptom of a portal that is really the
+           * admin shell with the rows filtered out (`CO-06`).
+           */
+          (!item.notRoles || !item.notRoles.includes(user?.role)),
       ),
     }))
     .filter((section) => section.items.length > 0);
 
-  const links = visible.flatMap((section) => section.items);
+  const close = () => dispatch(toggleSidebar(false));
+
+  /*
+   * The signed-in account, under the rule at the foot of the rail.
+   *
+   * `withSignOut` is false in the drawer. The drawer only exists below `lg`,
+   * where the header already carries Sign out, and two of them would be two
+   * entries in the accessibility tree for one action — a screen reader would
+   * hear the way out of the product twice and have no way to tell which is
+   * which. Exactly one is rendered at any width, drawer open or shut.
+   */
+  const account = (withSignOut) => (
+    <div className="flex items-center gap-1 px-2 py-2">
+      <NavLink
+        to="/profile"
+        onClick={close}
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-sm px-1.5 py-1.5 hover:bg-white/10"
+      >
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-500 text-xs font-semibold text-white">
+          {(user?.firstName?.[0] ?? '?').toUpperCase()}
+        </span>
+        <span className="min-w-0 text-left">
+          <span className="block truncate text-xs font-medium text-white">{user?.fullName}</span>
+          <span className="block truncate text-[11px] text-shell-muted">
+            {roleLabel(user?.role)}
+          </span>
+        </span>
+      </NavLink>
+      {withSignOut && (
+        <IconButton
+          icon={LogOut}
+          label="Sign out"
+          variant="shell"
+          size="sm"
+          onClick={() => dispatch(logout())}
+        />
+      )}
+    </div>
+  );
+
+  const rail = ({ withSignOut = true, ...props } = {}) => (
+    <SideNav
+      sections={visible}
+      title={title ?? 'Transport'}
+      /* The switcher needs the width a rail has and a header row does not. */
+      headerExtra={isOperator ? <SchoolSwitcher /> : null}
+      footer={account(withSignOut)}
+      {...props}
+    />
+  );
 
   return (
     <div className="min-h-screen bg-[#f5f5f5] dark:bg-gray-900">
@@ -69,244 +135,99 @@ export function AppLayout({ navigation = [], title }) {
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
-        <div className="mx-auto flex h-12 max-w-[1400px] items-center gap-2 px-3">
-          <IconButton
-            icon={Menu}
-            label="Open navigation"
-            size="sm"
-            className="lg:hidden"
-            onClick={() => dispatch(toggleSidebar(true))}
-          />
+      {/* The rail, from `lg` up. */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-shell-line lg:block">
+        {rail()}
+      </aside>
 
-          <NavLink to="/" className="flex shrink-0 items-center gap-2">
-            <Bus className="size-5 text-brand-500" aria-hidden="true" />
-            <span className="hidden text-sm font-semibold text-gray-900 sm:block dark:text-gray-100">
-              {title ?? 'Transport'}
-            </span>
-          </NavLink>
-
-          <TopNav links={links} />
-
-          <div className="ml-auto flex shrink-0 items-center gap-1">
-            {/* The switcher needs ~250px it cannot have on a phone; it moves
-                into the drawer there rather than pushing the header wide. */}
-            {isOperator ? (
-              <SchoolSwitcher className="hidden md:flex" />
-            ) : (
-              user?.school?.name && (
-                <p className="hidden max-w-48 truncate text-xs text-gray-500 lg:block dark:text-gray-400">
-                  {user.school.name}
-                </p>
-              )
-            )}
-
-            <ThemeToggle />
-
-            <NavLink
-              to="/profile"
-              className="flex items-center gap-2 rounded-sm px-2 py-1 text-sm hover:bg-gray-100 dark:hover:bg-gray-700"
-            >
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-500 text-xs font-semibold text-white">
-                {(user?.firstName?.[0] ?? '?').toUpperCase()}
-              </span>
-              <span className="hidden min-w-0 text-left xl:block">
-                <span className="block truncate text-xs font-medium text-gray-900 dark:text-gray-100">
-                  {user?.fullName}
-                </span>
-                <span className="block truncate text-[11px] text-gray-500 dark:text-gray-400">
-                  {roleLabel(user?.role)}
-                </span>
-              </span>
-            </NavLink>
-
-            <IconButton
-              icon={LogOut}
-              label="Sign out"
-              size="sm"
-              onClick={() => dispatch(logout())}
-            />
-          </div>
-        </div>
-      </header>
-
-      {/* Phone: the same links, grouped, as a drawer. */}
+      {/* Below `lg`, the same rail as a drawer. */}
       {drawerOpen && (
         <>
           <button
             type="button"
             aria-label="Close navigation"
-            onClick={() => dispatch(toggleSidebar(false))}
+            onClick={close}
             className="fixed inset-0 z-40 bg-slate-900/50 lg:hidden"
           />
-          <nav
-            aria-label="Main"
-            className="fixed inset-y-0 left-0 z-50 w-64 overflow-y-auto border-r border-shell-line bg-shell px-3 py-3 lg:hidden"
-          >
-            <div className="mb-3 flex items-center justify-between">
-              <span className="font-semibold text-white">{title ?? 'Transport'}</span>
-              <IconButton
-                icon={X}
-                label="Close navigation"
-                size="sm"
-                onClick={() => dispatch(toggleSidebar(false))}
-              />
-            </div>
-            {isOperator && (
-              <div className="mb-4 rounded-sm bg-white/5 p-2">
-                <SchoolSwitcher />
-              </div>
-            )}
-
-            {visible.map((section) => (
-              <div key={section.label} className="mb-4">
-                <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-shell-muted">
-                  {section.label}
-                </p>
-                <ul className="space-y-0.5">
-                  {section.items.map((item) => (
-                    <li key={item.to}>
-                      <NavLink
-                        to={item.to}
-                        end={item.end}
-                        className={({ isActive }) =>
-                          clsx(
-                            'flex items-center gap-2.5 rounded-sm px-2.5 py-2 text-sm',
-                            isActive
-                              ? 'bg-white/95 font-medium text-brand-700'
-                              : 'text-gray-300 hover:bg-white/10 hover:text-white',
-                          )
-                        }
-                      >
-                        {item.icon && <item.icon className="size-4 shrink-0" aria-hidden="true" />}
-                        <span className="truncate">{item.label}</span>
-                        {item.badge != null && item.badge > 0 && (
-                          <span className="ml-auto rounded-sm bg-status-danger px-1.5 text-xs font-medium text-white tabular-nums">
-                            {item.badge}
-                          </span>
-                        )}
-                      </NavLink>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </nav>
+          <div className="fixed inset-y-0 left-0 z-50 w-64 lg:hidden">
+            {rail({
+              withSignOut: false,
+              onNavigate: close,
+              headerAction: (
+                <IconButton
+                  icon={X}
+                  label="Close navigation"
+                  variant="shell"
+                  size="sm"
+                  onClick={close}
+                />
+              ),
+            })}
+          </div>
         </>
       )}
 
-      <main id="main" className="mx-auto max-w-[1400px] px-3 py-3">
-        <Outlet />
-      </main>
+      <div className="lg:pl-64">
+        <header className="sticky top-0 z-30 border-b border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
+          <div className="mx-auto flex h-12 max-w-[1400px] items-center gap-2 px-3">
+            <IconButton
+              icon={Menu}
+              label="Open navigation"
+              size="sm"
+              className="lg:hidden"
+              onClick={() => dispatch(toggleSidebar(true))}
+            />
+
+            {/* The mark lives in the rail; a narrow screen has no rail. */}
+            <NavLink to="/" className="flex shrink-0 items-center gap-2 lg:hidden">
+              <Bus className="size-5 text-brand-500" aria-hidden="true" />
+              <span className="hidden text-sm font-semibold text-gray-900 sm:block dark:text-gray-100">
+                {title ?? 'Transport'}
+              </span>
+            </NavLink>
+
+            {/*
+              Whose data is on screen. An operator switches school from the
+              rail; everybody else is reminded which school they are in.
+            */}
+            {!isOperator && user?.school?.name && (
+              <p className="hidden min-w-0 truncate text-sm font-medium text-gray-700 lg:block dark:text-gray-200">
+                {user.school.name}
+              </p>
+            )}
+
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              <NotificationBell />
+              <ThemeToggle />
+              {/*
+                The way out of the product sits at the foot of the rail. A
+                screen with no rail keeps it here rather than behind the
+                drawer, so signing out never costs two taps. Exactly one of
+                the two is rendered at any width.
+              */}
+              <IconButton
+                icon={LogOut}
+                label="Sign out"
+                size="sm"
+                className="lg:hidden"
+                onClick={() => dispatch(logout())}
+              />
+            </div>
+          </div>
+        </header>
+
+        {/*
+          Shown above everything, because the alternative is finding out from a
+          refused save. Renders nothing in the ordinary case (`SA-26`).
+        */}
+        <SubscriptionBanner />
+
+        <main id="main" className="mx-auto max-w-[1400px] px-3 py-3">
+          <Outlet />
+        </main>
+      </div>
 
       <ToastRegion />
-    </div>
-  );
-}
-
-/**
- * The desktop link row.
- *
- * Scrolls sideways once the links stop fitting, with the scrollbar hidden and
- * chevrons as the affordance. The chevrons are always mounted and toggled with
- * opacity rather than conditionally rendered — mounting them changes the nav's
- * width, which can flip it back and forth across the "does it fit" threshold
- * and make them flicker on resize. That reasoning is the reference's, and it is
- * right.
- */
-function TopNav({ links }) {
-  const nav = useRef(null);
-  const [edges, setEdges] = useState({ left: false, right: false });
-
-  useEffect(() => {
-    const el = nav.current;
-    if (!el) return undefined;
-
-    const measure = () =>
-      setEdges({
-        left: el.scrollLeft > 1,
-        right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
-      });
-
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [links.length]);
-
-  // Bring the current page's link into view — otherwise landing deep in the
-  // list leaves the active tab off-screen with no sign of where you are.
-  useEffect(() => {
-    nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({
-      inline: 'nearest',
-      block: 'nearest',
-    });
-  });
-
-  const onScroll = () => {
-    const el = nav.current;
-    if (!el) return;
-    setEdges({
-      left: el.scrollLeft > 1,
-      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
-    });
-  };
-
-  const scroll = (direction) =>
-    nav.current?.scrollBy({ left: direction * 200, behavior: 'smooth' });
-
-  return (
-    <div className="hidden min-w-0 items-center lg:flex">
-      <button
-        type="button"
-        onClick={() => scroll(-1)}
-        aria-label="Scroll navigation left"
-        tabIndex={edges.left ? 0 : -1}
-        className={clsx(
-          'shrink-0 rounded-sm p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700',
-          edges.left ? 'opacity-100' : 'pointer-events-none opacity-0',
-        )}
-      >
-        <ChevronLeft className="size-4" />
-      </button>
-
-      <nav
-        ref={nav}
-        aria-label="Main"
-        onScroll={onScroll}
-        className="flex min-w-0 items-center gap-1 overflow-x-auto scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {links.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) =>
-              clsx(
-                'shrink-0 whitespace-nowrap px-2 py-3 text-sm transition-colors',
-                isActive
-                  ? 'border-b-2 border-brand-500 font-medium text-brand-600 dark:text-brand-400'
-                  : 'border-b-2 border-transparent text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white',
-              )
-            }
-          >
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
-
-      <button
-        type="button"
-        onClick={() => scroll(1)}
-        aria-label="Scroll navigation right"
-        tabIndex={edges.right ? 0 : -1}
-        className={clsx(
-          'shrink-0 rounded-sm p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700',
-          edges.right ? 'opacity-100' : 'pointer-events-none opacity-0',
-        )}
-      >
-        <ChevronRight className="size-4" />
-      </button>
     </div>
   );
 }

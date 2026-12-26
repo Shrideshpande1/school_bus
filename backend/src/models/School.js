@@ -85,6 +85,14 @@ const schoolSchema = new Schema(
       reconciliationOverrideRequiresAdmin: { type: Boolean, default: true },
       /** Days of detailed GPS history retained for this school. */
       locationRetentionDays: { type: Number, default: 30, min: 1, max: 365 },
+      /**
+       * Hours a school gives itself to answer a parent's query (`SC-30`).
+       *
+       * Two working days by default. Frozen onto each complaint as `dueAt`
+       * when it is raised, so shortening the window does not retrospectively
+       * make last week's queue look late.
+       */
+      complaintResponseHours: { type: Number, default: 48, min: 1, max: 720 },
     },
 
     /**

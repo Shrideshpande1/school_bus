@@ -19,6 +19,7 @@ const log = logger.child({ module: 'queues' });
 export const QUEUE = Object.freeze({
   NOTIFICATIONS: 'notifications',
   GPS_WATCH: 'gps-watch',
+  DOCUMENT_EXPIRY: 'document-expiry',
 });
 
 /**
@@ -51,6 +52,18 @@ export const notificationQueue = new Queue(QUEUE.NOTIFICATIONS, {
  * one look like a backlog of the other.
  */
 export const gpsWatchQueue = new Queue(QUEUE.GPS_WATCH, {
+  connection: bullConnection,
+  defaultJobOptions: { ...defaultJobOptions, attempts: 1 },
+});
+
+/**
+ * Document expiry (`SC-22`).
+ *
+ * Its own queue for the same reason the GPS sweep has one: a repeating daily
+ * job mixed into the notification queue would make a backlog of one look like
+ * a backlog of the other.
+ */
+export const documentExpiryQueue = new Queue(QUEUE.DOCUMENT_EXPIRY, {
   connection: bullConnection,
   defaultJobOptions: { ...defaultJobOptions, attempts: 1 },
 });
@@ -95,9 +108,42 @@ export async function scheduleGpsWatch() {
   }
 }
 
+/**
+ * Register the daily document-expiry sweep. Idempotent across restarts.
+ *
+ * Daily, and early: an expiry is a date rather than a moment, and a school
+ * that learns at 02:00 that a certificate lapsed has the working day to do
+ * something about it.
+ */
+export async function scheduleDocumentExpiry() {
+  if (env.isTest) return;
+
+  try {
+    await documentExpiryQueue.add(
+      'sweep',
+      {},
+      { repeat: { pattern: '0 2 * * *' }, jobId: 'document-expiry-sweep' },
+    );
+    log.info('Document expiry sweep scheduled');
+  } catch (err) {
+    log.error({ err: err.message }, 'Could not schedule the document expiry sweep');
+  }
+}
+
 export async function closeQueues() {
-  await Promise.allSettled([notificationQueue.close(), gpsWatchQueue.close()]);
+  await Promise.allSettled([
+    notificationQueue.close(),
+    gpsWatchQueue.close(),
+    documentExpiryQueue.close(),
+  ]);
   log.info('Queues closed');
 }
 
-export default { notificationQueue, gpsWatchQueue, enqueueNotification, scheduleGpsWatch };
+export default {
+  notificationQueue,
+  gpsWatchQueue,
+  documentExpiryQueue,
+  enqueueNotification,
+  scheduleGpsWatch,
+  scheduleDocumentExpiry,
+};

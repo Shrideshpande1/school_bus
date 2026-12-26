@@ -10,6 +10,7 @@
  *   - Capacity cannot be cut below the number of children already assigned.
  */
 import { Bus } from '../models/Bus.js';
+import { assertSeatAvailable } from './entitlementService.js';
 import { Contractor } from '../models/Contractor.js';
 import { busRepo } from '../repositories/index.js';
 import { TenantRepository } from '../repositories/tenantRepository.js';
@@ -17,7 +18,7 @@ import { createCrudService } from './crudService.js';
 import { capacityFor } from './transportAssignmentService.js';
 import { AppError, notFound, conflict } from '../errors/AppError.js';
 import { ERROR_CODES } from '../constants/errorCodes.js';
-import { AUDIT_ACTION, BUS_OWNERSHIP, BUS_STATUS } from '../constants/domain.js';
+import { AUDIT_ACTION, BUS_OWNERSHIP, BUS_STATUS, CREW_MODE, ENTITLEMENT } from '../constants/domain.js';
 import { asEnum, asString, parseFilters } from '../utils/pagination.js';
 
 const crud = createCrudService({
@@ -36,17 +37,27 @@ const crud = createCrudService({
     'defaultRouteId',
     'defaultDriverId',
     'defaultCaretakerId',
+    /*
+     * Audited because it decides who may touch the student manifest on this
+     * vehicle. A change from `DRIVER_AND_CARETAKER` to `DRIVER_ONLY` hands the
+     * driver attendance permissions, and a permission change that nobody can
+     * find afterwards is the kind this product does not have.
+     */
+    'crewMode',
   ],
 });
 
 /**
  * Narrow a query to the caller's own contractor, when they have one.
  *
- * A school admin has no `contractorId` and sees the whole fleet; a contractor
- * administrator sees only theirs. Applied to every list and read below, so
- * there is no path that forgets it.
+ * A school admin has no contractor and sees the whole fleet; a contractor
+ * administrator sees only theirs. The fragment itself now comes from
+ * `scopeService`, which `busRepo` already applies — this helper remains for
+ * the two reads below that hold the Bus model directly, and so that the rule
+ * has exactly one definition (`PL-28`). It used to have two, and the eight
+ * services without one were the bug.
  */
-const contractorScope = (ctx) => (ctx.actor?.contractorId ? { contractorId: ctx.actor.contractorId } : {});
+const contractorScope = (ctx) => (ctx.scope ? ctx.scope.filterFor('Bus') : {});
 
 /** Ownership and contractor must agree, and the contractor must be ours. */
 async function validateOwnership(ctx, { ownershipType, contractorId }) {
@@ -118,6 +129,7 @@ export async function getBus(ctx, id) {
 }
 
 export async function createBus(ctx, data, { req } = {}) {
+  await assertSeatAvailable(ctx.schoolId, ENTITLEMENT.BUSES);
   await validateOwnership(ctx, data);
 
   /*
@@ -139,11 +151,20 @@ export async function updateBus(ctx, id, data, { req } = {}) {
     throw new AppError(ERROR_CODES.FORBIDDEN, 'That bus belongs to another contractor.');
   }
 
-  // Ownership is only re-validated when one of the two fields is being changed.
+  /*
+   * Ownership is only re-validated when one of the two fields is being changed.
+   *
+   * Read each field with `in` rather than `??`: moving a bus back from a
+   * contractor to the school sends `contractorId: null`, and `??` treated that
+   * null as "not supplied" and fell back to the contractor already on the
+   * record — so the change validated against the old owner and was refused as
+   * "a school-owned bus must not have a contractor". An absent key still means
+   * unchanged; an explicit null now means cleared.
+   */
   if (data.ownershipType !== undefined || data.contractorId !== undefined) {
     await validateOwnership(ctx, {
-      ownershipType: data.ownershipType ?? existing.ownershipType,
-      contractorId: data.contractorId ?? existing.contractorId,
+      ownershipType: 'ownershipType' in data ? data.ownershipType : existing.ownershipType,
+      contractorId: 'contractorId' in data ? data.contractorId : existing.contractorId,
     });
   }
 
@@ -161,6 +182,26 @@ export async function updateBus(ctx, id, data, { req } = {}) {
         { assigned: seats.assigned, requestedCapacity: data.capacity },
       );
     }
+  }
+
+  /*
+   * Crew mode and caretaker have to agree after the update, not before it.
+   *
+   * Both arrive in the same form, so a school converting a forty-seater into a
+   * one-person van sends `crewMode: DRIVER_ONLY` and `defaultCaretakerId: null`
+   * together and must be allowed through. Only the combination that would
+   * leave a caretaker attached to a driver-only vehicle is refused — the model
+   * refuses it too, but a `findOneAndUpdate` does not run document validators,
+   * so the check that the user actually sees has to be here.
+   */
+  const nextCrewMode = 'crewMode' in data ? data.crewMode : existing.crewMode;
+  const nextCaretakerId =
+    'defaultCaretakerId' in data ? data.defaultCaretakerId : existing.defaultCaretakerId;
+
+  if (nextCrewMode === CREW_MODE.DRIVER_ONLY && nextCaretakerId) {
+    throw conflict(
+      'A driver-only bus cannot have a caretaker. Clear the caretaker in the same change, or leave the crew mode alone.',
+    );
   }
 
   return crud.update(ctx, id, data, { req });

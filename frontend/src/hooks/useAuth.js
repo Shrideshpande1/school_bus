@@ -18,6 +18,7 @@ import {
   selectAuthConfig,
   selectIsAuthenticated,
   selectIsResolvingSession,
+  selectIsUnreachable,
 } from '../store/authSlice.js';
 
 export function useAuth() {
@@ -27,6 +28,7 @@ export function useAuth() {
   const config = useSelector(selectAuthConfig);
   const isAuthenticated = useSelector(selectIsAuthenticated);
   const isResolvingSession = useSelector(selectIsResolvingSession);
+  const isUnreachable = useSelector(selectIsUnreachable);
 
   return {
     user,
@@ -35,6 +37,7 @@ export function useAuth() {
     config,
     isAuthenticated,
     isResolvingSession,
+    isUnreachable,
     isSigningIn: status === 'signing-in',
     role: user?.role ?? null,
   };

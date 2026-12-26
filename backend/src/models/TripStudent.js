@@ -25,6 +25,29 @@ const tripStudentSchema = new Schema(
     /** The assignment this manifest row came from, for tracing it back. */
     assignmentId: { type: Schema.Types.ObjectId, ref: 'TransportAssignment', required: true },
 
+    /**
+     * The calendar day this row belongs to, copied from the trip at build time.
+     *
+     * Denormalised on purpose, and not for the usual reason. "How many children
+     * travelled each day last month" is the one question every attendance
+     * report asks, and without this field the only way to answer it is to pull
+     * a month of trips, collect their ids, and match on `tripId: { $in: … }` —
+     * a two-stage query whose first stage grows with the fleet and whose second
+     * carries a filter the size of the window. With the day on the row it is
+     * one indexed aggregation that never touches `trips` at all.
+     *
+     * It cannot drift from `Trip.serviceDate`, because a trip's service date is
+     * immutable in practice: it is half of the unique key that stops a bus
+     * running two morning trips on one day, so moving it would mean deleting
+     * the trip and building a new manifest anyway.
+     *
+     * Not `required`: rows written before this existed have no value, and a
+     * required field would make every one of them fail validation the next
+     * time a caretaker marked a child aboard. Readers filter on a date range,
+     * which excludes a null row rather than mis-counting it.
+     */
+    serviceDate: { type: Date, default: null },
+
     /** Copied at build time so the manifest survives a later route change. */
     pickupStopId: { type: Schema.Types.ObjectId, ref: 'RouteStop', required: true },
     dropStopId: { type: Schema.Types.ObjectId, ref: 'RouteStop', required: true },
@@ -68,6 +91,17 @@ const tripStudentSchema = new Schema(
 tripStudentSchema.index({ tripId: 1, studentId: 1 }, { unique: true });
 tripStudentSchema.index({ schoolId: 1, tripId: 1, status: 1 });
 tripStudentSchema.index({ schoolId: 1, studentId: 1, createdAt: -1 });
+
+/**
+ * The per-day attendance aggregate, in one index.
+ *
+ * Tenant first because every read is tenant-scoped and nothing may ever scan
+ * across schools; then the day, which is the range the report asks for; then
+ * the status it groups by, so the group is served from the index rather than
+ * from the documents. `{schoolId, studentId, createdAt}` above cannot do this
+ * job — it is ordered by child, and the report is ordered by day.
+ */
+tripStudentSchema.index({ schoolId: 1, serviceDate: 1, status: 1 });
 
 /** Still aboard. The reconciliation check that blocks trip completion. */
 tripStudentSchema.statics.countOnboard = function countOnboard(tripId, session) {

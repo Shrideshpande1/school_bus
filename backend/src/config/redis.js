@@ -23,10 +23,60 @@ const baseOptions = {
   reconnectOnError: (err) => err.message.includes('READONLY'),
 };
 
+/**
+ * How long boot waits for Redis to become ready.
+ *
+ * `docker compose up -d` returns before Redis accepts connections, so a few
+ * seconds of ECONNREFUSED at startup is normal and must not be fatal. Past this
+ * window Redis is genuinely absent, and we fail loudly rather than serve traffic
+ * with no live GPS state and no job queue.
+ */
+const READY_TIMEOUT_MS = 30_000;
+
+/**
+ * Node reports a refused `localhost` connection as an AggregateError — one error
+ * per address family — and an AggregateError's own `message` is empty. Logging
+ * `err.message` therefore printed nothing at all for the most common failure
+ * there is, so unwrap it and keep the addresses.
+ */
+const describeError = (err) => {
+  if (!err) return 'unknown error';
+  const causes = Array.isArray(err.errors) && err.errors.length ? err.errors : [err];
+  const detail = [...new Set(causes.map((e) => e?.message || e?.code).filter(Boolean))].join('; ');
+  return detail || err.code || err.name || 'unknown error';
+};
+
+/** Per-connection log state, so retries do not repeat themselves. */
+const state = new WeakMap();
+
 const attach = (conn, name) => {
-  conn.on('ready', () => log.info({ connection: name }, 'Redis ready'));
-  conn.on('error', (err) => log.error({ connection: name, err: err.message }, 'Redis error'));
-  conn.on('close', () => log.warn({ connection: name }, 'Redis connection closed'));
+  const s = { lastError: null, loggedError: null, closeLogged: false };
+  state.set(conn, s);
+
+  conn.on('ready', () => {
+    s.loggedError = null;
+    s.closeLogged = false;
+    log.info({ connection: name }, 'Redis ready');
+  });
+
+  /*
+   * ioredis retries every few hundred milliseconds. Logging every identical
+   * ECONNREFUSED buries the one line that matters, so each distinct failure is
+   * logged once and then stays quiet until it changes or the connection recovers.
+   */
+  conn.on('error', (err) => {
+    s.lastError = describeError(err);
+    if (s.loggedError === s.lastError) return;
+    s.loggedError = s.lastError;
+    log.error({ connection: name, err: s.lastError }, 'Redis error');
+  });
+
+  conn.on('close', () => {
+    if (s.closeLogged) return;
+    s.closeLogged = true;
+    log.warn({ connection: name }, 'Redis connection closed');
+  });
+
   return conn;
 };
 
@@ -49,11 +99,65 @@ export const bullConnection = attach(
   'bullmq',
 );
 
+/**
+ * Resolves when the connection is ready, rejects when the wait is hopeless.
+ *
+ * `connect()` cannot be awaited directly: its promise rejects on the first
+ * refused attempt ("Connection is closed.") even though ioredis then goes on
+ * retrying in the background under `retryStrategy`. Judging readiness by the
+ * events instead is what lets a slow-starting Redis recover at boot.
+ */
+const waitForReady = (conn, name) =>
+  new Promise((resolve, reject) => {
+    if (conn.status === 'ready') {
+      resolve(conn);
+      return;
+    }
+
+    const fail = (why) =>
+      reject(
+        new Error(
+          `Redis (${name}) at ${env.REDIS_URL} ${why}: ${state.get(conn)?.lastError ?? 'no response'}. ` +
+            'Start the stack with: docker compose up -d',
+        ),
+      );
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      conn.off('ready', onReady);
+      conn.off('end', onEnd);
+    };
+    const onReady = () => {
+      cleanup();
+      resolve(conn);
+    };
+    // `end` means ioredis has given up reconnecting; no timeout will save it.
+    const onEnd = () => {
+      cleanup();
+      fail('closed and will not reconnect');
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      fail(`was not ready within ${READY_TIMEOUT_MS}ms`);
+    }, READY_TIMEOUT_MS);
+
+    conn.on('ready', onReady);
+    conn.on('end', onEnd);
+
+    if (conn.status === 'wait' || conn.status === 'end') {
+      conn.connect().catch(() => {
+        /* Reported through the `error` event; retries continue. */
+      });
+    }
+  });
+
 export async function connectRedis() {
   await Promise.all(
-    [redis, redisSubscriber, bullConnection].map((c) =>
-      c.status === 'end' || c.status === 'wait' ? c.connect() : Promise.resolve(),
-    ),
+    [
+      [redis, 'client'],
+      [redisSubscriber, 'subscriber'],
+      [bullConnection, 'bullmq'],
+    ].map(([conn, name]) => waitForReady(conn, name)),
   );
   return redis;
 }

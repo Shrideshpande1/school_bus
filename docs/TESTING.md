@@ -34,6 +34,7 @@ must be up: `docker compose up -d`.
 | Tenant isolation, RBAC, relationships | `tests/unit/tenancy.test.js` | 41 |
 | Transport assignments, capacity, history | `tests/integration/assignments.test.js` | 24 |
 | Trips, boarding, reconciliation, offline sync | `tests/integration/trips.test.js` | 43 |
+| One-person vehicles: who may work the manifest | `tests/integration/crewMode.test.js` | 12 |
 | GPS ingest, geofencing, deviation, rooms | `tests/integration/tracking.test.js` | 39 |
 | Notifications, fan-out, recipients | `tests/integration/notifications.test.js` | 19 |
 | Emergencies, acknowledgement, retention | `tests/integration/emergencies.test.js` | 21 |
@@ -41,8 +42,19 @@ must be up: `docker compose up -d`.
 | Platform plane, schools, logs | `tests/integration/platform.test.js` | 36 |
 | Teacher class scoping | `tests/integration/teacher.test.js` | 14 |
 | Route deviations, crew vs office | `tests/integration/deviations.test.js` | 14 |
+| Vehicle incidents, Workflow §3 | `tests/integration/incidents.test.js` | 31 |
+| Error grouping, 4xx rule, client crashes | `tests/integration/errorLogs.test.js` | 27 |
+| Reports, and the three data fixes under them | `tests/integration/reports.test.js` | ~29 |
 | A school's own settings | `tests/integration/school.test.js` | 10 |
 | Accounts, escalation, forced password change | `tests/integration/users.test.js` | 25 |
+| Packages, subscriptions, entitlements, invoices | `tests/integration/billing.test.js` | 32 |
+| The sale: request → quote → accept → invoice → pay → confirm | `tests/integration/sale.test.js` | 44 |
+| The sale, **attacked** | `tests/integration/saleSecurity.test.js` | 68 |
+| Bulk student import, and a hostile spreadsheet | `tests/integration/studentImport.test.js` | 43 |
+| Platform broadcasts, and the tenant rule they were built around | `tests/integration/broadcast.test.js` | 34 |
+| Cross-tenant analytics — the one place `schoolId` is correctly absent | `tests/integration/platformAnalytics.test.js` | 22 |
+| Bulk school operations | `tests/integration/bulkOperations.test.js` | 14 |
+| Web push subscriptions, with and without VAPID | `tests/integration/push.test.js` | 17 |
 | Redaction | `tests/unit/redaction.test.js` | 12 |
 | API client, refresh, error shape | `frontend/tests/apiClient.test.js` | 15 |
 | Tab strip keyboard contract | `frontend/tests/tabs.test.jsx` | 7 |
@@ -81,6 +93,67 @@ coverage demanded them.
 - A teacher reads only their own classes' children, a teacher with no classes reads
   none, and a principal who is not a teacher is unaffected.
 
+## Three files that test an absence
+
+Most of this suite asserts that a tenant boundary holds. Three of the newer
+files assert something harder to see, and they are worth knowing about before
+writing anything near them.
+
+`platformAnalytics.test.js` covers the **only** aggregations in this product
+that deliberately omit `schoolId`. An endpoint there that quietly scoped
+itself to one school would still answer 200 with a chart that draws — the
+numbers would simply be too small, and nothing would say so. So the tests come
+in pairs: one proving tenants really are added together, one proving nobody
+below the platform can call it.
+
+`broadcast.test.js` covers a feature whose whole purpose is to cross a tenant
+boundary, so most of it checks that the boundary survived: each school gets
+its own announcement, the operator's current tenant is never the target, and
+no document in `announcements` ends up without a `schoolId`. The target test
+is the one named "does not write into the operator's own current tenant" — a
+platform operator's `ctx.schoolId` is whichever school they last looked at,
+and using it would write forty copies into one school while every "an
+announcement was created" assertion still passed.
+
+`bulkOperations.test.js` checks the **side effects** of a bulk change rather
+than the status field, because the status field is the one thing a single
+`updateMany` would get right. The audit row per school, the suspension
+timestamp and the reason are what a school needs six months later, and they
+are what a bulk shortcut would quietly drop.
+
+## One suite written from the outside
+
+`tests/integration/saleSecurity.test.js` is the only file here written as an
+attacker rather than as a user, and the shape is worth copying for anything
+that touches money or tenancy. Every test assumes a school administrator who
+has read the JavaScript bundle, knows every endpoint and field name, holds a
+valid token, and wants either a year of free service or a rival school's
+invoices.
+
+It is organised by what the attacker is trying to do, not by endpoint:
+
+| | Asks |
+|---|---|
+| **Can a tenant promote itself?** | Reach `/platform`, confirm its own payment, mint an account holding `payment.confirm`, take a paid package as a trial by naming it one, race two trials or two requests at once. |
+| **Can a tenant pay less than it owes?** | Send a price, a discount, a status or a school in the body; ask for a term the package is not sold on; ask for a withdrawn or private package; wait for the catalogue to drop and then accept an old quotation. |
+| **Can a tenant see another tenant?** | Reach another school's quotation, invoice, payment or request by id, by header, by query parameter or by body field. |
+| **The ones that are not about tenancy** | Replay, double-spend, operator objects where an id belongs, over-long input, a script tag, and whether the audit trail actually names who did what. |
+
+Two conventions in it are deliberate and easy to get wrong:
+
+**A 404 where you expect a 403.** A school reaching for another school's
+invoice is told it does not exist, because "forbidden" confirms the id is
+real. The tenant is applied **in the query** rather than checked after the
+read, which is what makes the two cases indistinguishable — and several tests
+assert the 404 specifically.
+
+**Concurrency, not just sequence.** "Refuses the second one" and "refuses the
+second one when both arrive at once" are different claims, and the second
+found a real defect: two parallel confirmations both settled one payment,
+because the check and the write were separate statements. Any test that
+guards an invariant with a read-then-write fires four requests with
+`Promise.all` and asserts exactly one succeeds.
+
 ## Why there is a browser layer
 
 Four of the worst bugs in this repo passed every unit test and every build:
@@ -92,11 +165,31 @@ Four of the worst bugs in this repo passed every unit test and every build:
 | `normalizeError` ran twice, so every server error in the UI read "cannot reach the server" | Green. Both layers worked in isolation. |
 | `/tracking/fleet` returned the whole fleet to parents | Green. No test asked what a *parent* received, and the UI filtered client-side. |
 | A platform operator's sidebar offered eight screens that could only answer `TENANT_REQUIRED` | Green. Every endpoint behaved exactly as specified; nothing had asked what the navigation then *did* with a user who has no school. |
+| A school quoted for the wrong package could neither withdraw the request nor raise another | Green. Every integration test creates its own school, so not one of them ever met a school that already had an open request. `drive:sale` runs against the seeded tenant twice and met it immediately. |
+| Any parent could read any child's travel history | Green. `requireOwnChild` guarded the student *record* and not the child's *movements*, and no test asked what `/students/:id/attendance` did for a parent who did not own the child — because the roadmap filed it as a missing screen. Found by building the screen. |
+| No bus ever reported its position from a real browser | Green. `BusDevice.platform` capped at 40 while the route allowed 60, so a crew phone sending `navigator.userAgent.slice(0, 60)` failed Mongoose after passing validation. Every enrolment test called the service directly and never sent a realistic string, so the service — which was never wrong — passed. `drive:incident` signs in as a caretaker in a real browser and hit it on the first run. |
 
 A unit test asserts what you thought to ask. The browser drivers assert what a
 person would actually meet, and they check payloads rather than pixels for
 exactly the third case: a screen that *displays* one bus while *receiving*
 twelve has already leaked every child's location to anyone who opens dev tools.
+
+### Pointing a driver at a second stack
+
+Every driver takes `APP_URL`, and `vite.config.js` takes `API_PROXY_TARGET`,
+so a driver can be run against a rebuilt backend without stopping the one
+somebody is using:
+
+```bash
+cd backend  && PORT=5056 CORS_ORIGINS=http://localhost:5181 node --env-file=.env server.js
+cd frontend && API_PROXY_TARGET=http://localhost:5056 npx vite --port 5181 --strictPort
+cd frontend && APP_URL=http://localhost:5181 npm run drive:sale
+```
+
+`CORS_ORIGINS` has to name the new port. Forgetting it produces "Origin not
+allowed" on the sign-in, which is the first thing a driver does — and the
+reason `drive:sale` retries its sign-in once and then reports what the page
+actually said rather than a bare navigation timeout.
 
 ## Writing a test here
 

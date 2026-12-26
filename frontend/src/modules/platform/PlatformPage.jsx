@@ -1,16 +1,36 @@
 import { useCallback, useMemo, useState } from 'react';
 import { format, formatDistanceToNow } from 'date-fns';
-import { AlertTriangle, Bus as BusIcon, Building2, Pencil, Plus, ShieldAlert, Users } from 'lucide-react';
+import {
+  AlertTriangle,
+  Building2,
+  Bus as BusIcon,
+  CreditCard,
+  Eye,
+  Pencil,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
 
 import { platform as platformApi } from '../../api/resources.js';
+import { useDispatch } from 'react-redux';
 import { useList, useRecord, useMutation, useDebounced } from '../../hooks/useResource.js';
 import { usePermission } from '../../hooks/useAuth.js';
+import { OrgChartPage } from '../orgchart/OrgChartPage.jsx';
+import { BillingTab } from './BillingTab.jsx';
+import { BroadcastsTab } from './BroadcastsTab.jsx';
+import { AnalyticsTab } from './AnalyticsTab.jsx';
+import { addToast } from '../../store/uiSlice.js';
+import { SellDrawer } from './SellDrawer.jsx';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
+import { roleLabel } from '../../constants/roles.js';
 import { SchoolFormModal } from './SchoolFormModal.jsx';
 import { TemporaryPasswordDialog } from '../accounts/TemporaryPasswordDialog.jsx';
 import {
   Alert,
   Badge,
+  ActionIcon,
   Button,
   Card,
   CardBody,
@@ -63,7 +83,11 @@ export function PlatformPage() {
     () =>
       [
         { value: 'overview', label: 'Overview', permission: P.PLATFORM_ANALYTICS_VIEW },
+        { value: 'analytics', label: 'Analytics', permission: P.PLATFORM_ANALYTICS_VIEW },
         { value: 'schools', label: 'Schools', permission: P.SCHOOL_VIEW },
+        { value: 'chart', label: 'Org chart', permission: P.ORG_CHART_VIEW },
+        { value: 'billing', label: 'Billing', permission: P.SUBSCRIPTION_VIEW },
+        { value: 'broadcasts', label: 'Broadcasts', permission: P.PLATFORM_BROADCAST },
         { value: 'errors', label: 'Errors', permission: P.ERROR_LOGS_VIEW },
         { value: 'security', label: 'Security', permission: P.SECURITY_LOGS_VIEW },
         { value: 'audit', label: 'Audit trail', permission: P.AUDIT_VIEW },
@@ -78,18 +102,37 @@ export function PlatformPage() {
     return <PageHeader title="Platform" description="You do not have platform access." />;
   }
 
+  const tabBar = {
+    tabs,
+    activeTab: active,
+    onTabChange: setTab,
+    tabsLabel: 'Platform sections',
+    panelId: PANEL_ID,
+  };
+
   return (
     <div className="space-y-4">
-      <PageHeader title="Platform" description="Every school on this installation" />
-
-      <Tabs tabs={tabs} value={active} onChange={setTab} label="Platform sections" panelId={PANEL_ID} />
+      {/*
+        Overview is a dashboard, not a list, so it has no box for the strip to
+        sit on and keeps one of its own. The other four hand it to their table.
+      */}
+      {(active === 'overview' ||
+        active === 'analytics' ||
+        active === 'chart' ||
+        active === 'billing') && (
+        <Tabs tabs={tabs} value={active} onChange={setTab} label="Platform sections" panelId={PANEL_ID} />
+      )}
 
       <div id={PANEL_ID} role="tabpanel" aria-labelledby={`tab-${active}`} tabIndex={-1}>
         {active === 'overview' && <OverviewTab />}
-        {active === 'schools' && <SchoolsTab />}
-        {active === 'errors' && <ErrorsTab />}
-        {active === 'security' && <SecurityTab />}
-        {active === 'audit' && <AuditTab />}
+        {active === 'analytics' && <AnalyticsTab />}
+        {active === 'chart' && <OrgChartPage />}
+        {active === 'billing' && <BillingTab />}
+        {active === 'schools' && <SchoolsTab tabBar={tabBar} />}
+        {active === 'broadcasts' && <BroadcastsTab tabBar={tabBar} />}
+        {active === 'errors' && <ErrorsTab tabBar={tabBar} />}
+        {active === 'security' && <SecurityTab tabBar={tabBar} />}
+        {active === 'audit' && <AuditTab tabBar={tabBar} />}
       </div>
     </div>
   );
@@ -127,7 +170,9 @@ function OverviewTab() {
 
       {refreshReuse > 0 && (
         <Alert variant="error" title={`${refreshReuse} refresh-token replay(s) in the last 24 hours`}>
-          Each one revoked a whole token family. Worth confirming it was a client bug and not theft.
+          Each one revoked a whole token family and signed that device out. Two tabs racing the
+          same cookie no longer count — those are tolerated and recorded separately — so these
+          are replays from outside the grace window, which is what theft looks like.
         </Alert>
       )}
 
@@ -191,7 +236,10 @@ function OverviewTab() {
             {Object.entries(usage.usersByRole ?? {})
               .sort(([, a], [, b]) => b - a)
               .map(([role, count]) => (
-                <DescriptionItem key={role} label={role.replace(/_/g, ' ')}>
+                // `roleLabel`, not the raw constant: "SCHOOL ADMIN" is the
+                // enum shouting, and every other screen says "School
+                // administrator".
+                <DescriptionItem key={role} label={roleLabel(role)}>
                   {count}
                 </DescriptionItem>
               ))}
@@ -210,13 +258,17 @@ function OverviewTab() {
 /* Schools                                                                    */
 /* -------------------------------------------------------------------------- */
 
-function SchoolsTab() {
+function SchoolsTab({ tabBar }) {
   const { can } = usePermission();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [changing, setChanging] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [selling, setSelling] = useState(null);
   const [issued, setIssued] = useState(null);
+  /* `SA-14`. Kept here rather than in `DataTable`: one screen needs it. */
+  const [picked, setPicked] = useState([]);
+  const [bulk, setBulk] = useState(false);
   const debouncedSearch = useDebounced(search);
 
   const fetcher = useCallback(
@@ -226,9 +278,36 @@ function SchoolsTab() {
   const { items, meta, loading, error, isEmpty, setPage, setFilter, query, reload } =
     useList(fetcher);
 
+  const toggle = (id) =>
+    setPicked((current) =>
+      current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
+    );
+
   const columns = [
+    /*
+     * `SA-14`. Only for an operator who could change a status anyway — a
+     * column of checkboxes that leads nowhere is worse than no column.
+     */
+    ...(can(P.SCHOOL_SUSPEND)
+      ? [
+          {
+            key: 'pick',
+            header: '',
+            render: (s) => (
+              <input
+                type="checkbox"
+                checked={picked.includes(s._id)}
+                onChange={() => toggle(s._id)}
+                aria-label={`Select ${s.name}`}
+                className="size-4 rounded-sm border-gray-300 text-brand-500 focus:ring-brand-400 dark:border-gray-600 dark:bg-gray-700"
+              />
+            ),
+          },
+        ]
+      : []),
     {
       key: 'name',
+      sortKey: 'name',
       header: 'School',
       render: (s) => <NameCell title={s.name} subtitle={s.city ?? s.slug} />,
     },
@@ -243,6 +322,7 @@ function SchoolsTab() {
     },
     {
       key: 'since',
+      sortKey: 'createdAt',
       header: 'Joined',
       hideOnMobile: true,
       render: (s) => (
@@ -251,6 +331,7 @@ function SchoolsTab() {
     },
     {
       key: 'status',
+      sortKey: 'status',
       header: 'Status',
       render: (s) => (
         <div className="space-y-1">
@@ -272,42 +353,72 @@ function SchoolsTab() {
         (
           <RowActions>
             {can(P.SCHOOL_UPDATE) && (
-              <Button
-                variant="ghost"
-                size="sm"
+              <ActionIcon
+                intent="edit"
                 icon={Pencil}
-                aria-label={`Edit ${s.name}`}
+                label={`Edit ${s.name}`}
                 onClick={() => setEditing(s)}
-              >
-                Edit
-              </Button>
+              />
             )}
             {can(P.SCHOOL_SUSPEND) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={`Change the status of ${s.name}`}
+              <ActionIcon
+                intent="flag"
+                icon={ShieldCheck}
+                label={`Change the status of ${s.name}`}
                 onClick={() => setChanging(s)}
-              >
-                Status
-              </Button>
+              />
+            )}
+            {/*
+              `SA-19`, `SA-20`. On the school's own row because a sale belongs
+              to a school rather than to the catalogue — and because without
+              it the subscribe and quotation endpoints had no way in at all.
+            */}
+            {can(P.SUBSCRIPTION_MANAGE) && (
+              <ActionIcon
+                intent="manage"
+                icon={CreditCard}
+                label={`Billing for ${s.name}`}
+                onClick={() => setSelling(s)}
+              />
             )}
           </RowActions>
         ),
     },
   ];
 
-  const addButton = can(P.SCHOOL_CREATE) && (
-    <Button icon={Plus} onClick={() => setEditing({})}>
-      Add school
-    </Button>
+  /*
+   * In the table's own toolbar: it acts on this list, so it belongs to it —
+   * at the toolbar's height there, and at full size in the empty state, where
+   * it is the only thing on the screen worth clicking.
+   */
+  const addButton = (size) =>
+    can(P.SCHOOL_CREATE) && (
+      <Button size={size} icon={Plus} onClick={() => setEditing({})}>
+        Add school
+      </Button>
+    );
+
+  /*
+   * `SA-14`. Appears only once something is selected, and says how many —
+   * "change 11 schools" is a different decision from "change the status",
+   * and the button is the last place to say so.
+   */
+  const toolbarActions = (
+    <div className="flex items-center gap-2">
+      {picked.length > 0 && can(P.SCHOOL_SUSPEND) && (
+        <Button size="sm" variant="secondary" icon={ShieldCheck} onClick={() => setBulk(true)}>
+          Change {picked.length} {picked.length === 1 ? 'school' : 'schools'}
+        </Button>
+      )}
+      {addButton('sm')}
+    </div>
   );
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">{addButton}</div>
-
       <DataTable
+        {...tabBar}
+        actions={toolbarActions}
         columns={columns}
         items={items}
         meta={meta}
@@ -325,22 +436,46 @@ function SchoolsTab() {
         searchPlaceholder="Search schools"
         emptyTitle="No schools match"
         emptyDescription="Every tenant on this installation is listed here."
-        emptyAction={addButton}
-        toolbar={
-          <Select
-            aria-label="Filter by status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            options={[
+        emptyAction={addButton('md')}
+        sort={query.sort}
+        onSort={(next) => setFilter({ sort: next })}
+        filters={[
+          {
+            key: 'status',
+            label: 'Status',
+            value: status,
+            onChange: setStatus,
+            options: [
               { value: '', label: 'Any status' },
               { value: 'ACTIVE', label: 'Active' },
               { value: 'TRIAL', label: 'Trial' },
               { value: 'SUSPENDED', label: 'Suspended' },
               { value: 'CANCELLED', label: 'Cancelled' },
-            ]}
-          />
-        }
+            ],
+          },
+        ]}
       />
+
+      {selling && (
+        <SellDrawer
+          school={selling}
+          onClose={() => setSelling(null)}
+          onDone={reload}
+        />
+      )}
+
+      {bulk && (
+        <BulkStatusDrawer
+          schoolIds={picked}
+          schools={items.filter((s) => picked.includes(s._id))}
+          onClose={() => setBulk(false)}
+          onDone={() => {
+            setBulk(false);
+            setPicked([]);
+            reload();
+          }}
+        />
+      )}
 
       {changing && (
         <SchoolStatusModal
@@ -466,11 +601,142 @@ function SchoolStatusModal({ school, onClose, onSaved }) {
   );
 }
 
+/** The statuses an operator may set, in the order they are offered. */
+const SCHOOL_STATUS_VALUES = ['ACTIVE', 'SUSPENDED', 'TRIAL', 'CANCELLED'];
+
+/**
+ * Change the status of several schools at once (`SA-14`).
+ *
+ * It names the schools rather than the count alone. "Suspend 11 schools" is
+ * a number; a list is a thing an operator can check, and this is the one
+ * action on the platform plane that stops eleven tenants working at once.
+ *
+ * A suspension needs a reason here exactly as it does for a single school —
+ * eleven suspensions with no reason recorded is eleven times the problem.
+ * The server enforces it too; this only saves the round trip.
+ */
+function BulkStatusDrawer({ schoolIds, schools, onClose, onDone }) {
+  const dispatch = useDispatch();
+  const [status, setStatus] = useState(SCHOOL_STATUS_VALUES[0]);
+  const [reason, setReason] = useState('');
+  const [result, setResult] = useState(null);
+
+  const { run, loading, error } = useMutation(platformApi.bulkSetSchoolStatus);
+
+  const needsReason = status === 'SUSPENDED';
+  const ready = !needsReason || reason.trim().length > 0;
+
+  const apply = async () => {
+    const outcome = await run({ schoolIds, status, reason: reason.trim() || undefined });
+    if (!outcome) return;
+
+    setResult(outcome);
+
+    dispatch(
+      addToast({
+        variant: outcome.failed > 0 ? 'warning' : 'success',
+        message: `${outcome.changed} of ${outcome.requested} schools changed.`,
+      }),
+    );
+
+    if (outcome.failed === 0) onDone();
+  };
+
+  return (
+    <Drawer
+      open
+      onClose={onClose}
+      title={`Change ${schoolIds.length} ${schoolIds.length === 1 ? 'school' : 'schools'}`}
+      description="The same status, applied to each one. Every school keeps its own audit record."
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={result ? onDone : onClose}>
+            {result ? 'Done' : 'Cancel'}
+          </Button>
+          {!result && (
+            <Button disabled={!ready} loading={loading} onClick={apply}>
+              Apply
+            </Button>
+          )}
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        {error && <Alert variant="error">{error.message}</Alert>}
+
+        {!result && (
+          <>
+            <Select
+              label="New status"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              options={SCHOOL_STATUS_VALUES.map((v) => ({
+                value: v,
+                label: v.charAt(0) + v.slice(1).toLowerCase(),
+              }))}
+            />
+
+            <Textarea
+              label={needsReason ? 'Reason (required)' : 'Reason'}
+              rows={3}
+              value={reason}
+              maxLength={500}
+              onChange={(e) => setReason(e.target.value)}
+              hint={
+                needsReason
+                  ? 'Recorded against every school and shown to its administrators.'
+                  : 'Clears any suspension reason these schools are carrying.'
+              }
+            />
+
+            {needsReason && (
+              <Alert variant="warning">
+                Suspending stops these schools creating records. Reading, safety actions and a trip
+                already running are unaffected.
+              </Alert>
+            )}
+
+            <section>
+              <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                Schools
+              </h3>
+              <ul className="max-h-56 divide-y divide-gray-100 overflow-auto rounded border border-gray-200 text-sm dark:divide-gray-700 dark:border-gray-700">
+                {schools.map((s) => (
+                  <li key={s._id} className="flex items-center gap-2 px-3 py-1.5">
+                    <span className="min-w-0 flex-1 truncate">{s.name}</span>
+                    <StatusBadge status={s.status} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </>
+        )}
+
+        {/* Per school, because a batch that half worked is the case that matters. */}
+        {result && (
+          <ul className="divide-y divide-gray-100 rounded border border-gray-200 text-sm dark:divide-gray-700 dark:border-gray-700">
+            {result.results.map((r) => (
+              <li key={String(r.schoolId)} className="flex items-center gap-2 px-3 py-1.5">
+                <span className="min-w-0 flex-1 truncate">{r.name ?? String(r.schoolId)}</span>
+                {r.changed ? (
+                  <StatusBadge status={r.status} />
+                ) : (
+                  <span className="truncate text-status-warn">{r.failureReason}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Drawer>
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /* Errors                                                                     */
 /* -------------------------------------------------------------------------- */
 
-function ErrorsTab() {
+function ErrorsTab({ tabBar }) {
   const [severity, setSeverity] = useState('');
   const [resolved, setResolved] = useState('false');
   const [sinceHours, setSinceHours] = useState('168');
@@ -536,9 +802,12 @@ function ErrorsTab() {
           <Badge tone="ok">Resolved</Badge>
         ) : (
           <RowActions>
-            <Button variant="ghost" size="sm" aria-label={`Open ${e.errorId}`} onClick={() => setOpened(e.errorId)}>
-              Open
-            </Button>
+            <ActionIcon
+              intent="view"
+              icon={Eye}
+              label={`Open ${e.errorId}`}
+              onClick={() => setOpened(e.errorId)}
+            />
           </RowActions>
         ),
     },
@@ -547,6 +816,7 @@ function ErrorsTab() {
   return (
     <div className="space-y-4">
       <DataTable
+        {...tabBar}
         columns={columns}
         items={items}
         meta={meta}
@@ -561,38 +831,44 @@ function ErrorsTab() {
         onRetry={reload}
         emptyTitle="Nothing broke"
         emptyDescription="No errors recorded in this window. Widen it if you are looking for something older."
-        toolbar={
-          <>
-            <Select
-              aria-label="Filter by severity"
-              value={severity}
-              onChange={(e) => setSeverity(e.target.value)}
-              options={[
-                { value: '', label: 'Any severity' },
-                { value: 'CRITICAL', label: 'Critical' },
-                { value: 'HIGH', label: 'High' },
-                { value: 'MEDIUM', label: 'Medium' },
-                { value: 'LOW', label: 'Low' },
-              ]}
-            />
-            <Select
-              aria-label="Filter by state"
-              value={resolved}
-              onChange={(e) => setResolved(e.target.value)}
-              options={[
-                { value: 'false', label: 'Unresolved' },
-                { value: 'true', label: 'Resolved' },
-                { value: '', label: 'Both' },
-              ]}
-            />
-            <Select
-              aria-label="Time window"
-              value={sinceHours}
-              onChange={(e) => setSinceHours(e.target.value)}
-              options={WINDOWS}
-            />
-          </>
-        }
+        filters={[
+          {
+            key: 'severity',
+            label: 'Severity',
+            value: severity,
+            onChange: setSeverity,
+            options: [
+              { value: '', label: 'Any severity' },
+              { value: 'CRITICAL', label: 'Critical' },
+              { value: 'HIGH', label: 'High' },
+              { value: 'MEDIUM', label: 'Medium' },
+              { value: 'LOW', label: 'Low' },
+            ],
+          },
+          {
+            key: 'resolved',
+            label: 'State',
+            value: resolved,
+            // Unresolved is the useful default, so it is what "clear" returns
+            // to — clearing should not bury today's errors in last month's
+            // closed ones.
+            defaultValue: 'false',
+            onChange: setResolved,
+            options: [
+              { value: 'false', label: 'Unresolved' },
+              { value: 'true', label: 'Resolved' },
+              { value: '', label: 'Both' },
+            ],
+          },
+          {
+            key: 'sinceHours',
+            label: 'Time window',
+            value: sinceHours,
+            defaultValue: sinceHours,
+            onChange: setSinceHours,
+            options: WINDOWS,
+          },
+        ]}
       />
 
       {opened && (
@@ -713,7 +989,7 @@ function ErrorDetailModal({ errorId, onClose, onResolved }) {
  * holding children's locations, somebody reaching for another school's data is
  * the event the whole tenancy design exists to make visible.
  */
-function SecurityTab() {
+function SecurityTab({ tabBar }) {
   const [event, setEvent] = useState('');
   const [sinceHours, setSinceHours] = useState('24');
   /*
@@ -799,6 +1075,7 @@ function SecurityTab() {
 
   return (
     <DataTable
+      {...tabBar}
       columns={columns}
       items={items}
       meta={meta}
@@ -814,41 +1091,45 @@ function SecurityTab() {
       rowKey={(row) => row._id}
       emptyTitle="Nothing attempted"
       emptyDescription="No security events in this window."
-      toolbar={
-        <>
-          <Select
-            aria-label="Filter by event"
-            value={event}
-            onChange={(e) => setEvent(e.target.value)}
-            options={[
-              { value: '', label: 'Any event' },
-              { value: 'LOGIN_FAILED', label: 'Failed login' },
-              { value: 'LOGIN_LOCKED', label: 'Account locked' },
-              { value: 'CROSS_TENANT_ATTEMPT', label: 'Cross-tenant' },
-              { value: 'REFRESH_REUSE_DETECTED', label: 'Token replay' },
-              { value: 'PERMISSION_DENIED', label: 'Permission denied' },
-              { value: 'RELATIONSHIP_DENIED', label: 'Relationship denied' },
-              { value: 'UNAUTHORIZED_ROOM_JOIN', label: 'Socket room refused' },
-              { value: 'RATE_LIMIT_TRIPPED', label: 'Rate limited' },
-            ]}
-          />
-          <Select
-            aria-label="Time window"
-            value={sinceHours}
-            onChange={(e) => setSinceHours(e.target.value)}
-            options={WINDOWS}
-          />
-          <Select
-            aria-label="Authorized platform access"
-            value={excludeAuthorized}
-            onChange={(e) => setExcludeAuthorized(e.target.value)}
-            options={[
-              { value: 'true', label: 'Attempts only' },
-              { value: '', label: 'Include my own access' },
-            ]}
-          />
-        </>
-      }
+      filters={[
+        {
+          key: 'event',
+          label: 'Event',
+          value: event,
+          onChange: setEvent,
+          options: [
+            { value: '', label: 'Any event' },
+            { value: 'LOGIN_FAILED', label: 'Failed login' },
+            { value: 'LOGIN_LOCKED', label: 'Account locked' },
+            { value: 'CROSS_TENANT_ATTEMPT', label: 'Cross-tenant' },
+            { value: 'REFRESH_REUSE_DETECTED', label: 'Token replay' },
+            { value: 'REFRESH_RACE_TOLERATED', label: 'Token race' },
+            { value: 'PERMISSION_DENIED', label: 'Permission denied' },
+            { value: 'RELATIONSHIP_DENIED', label: 'Relationship denied' },
+            { value: 'UNAUTHORIZED_ROOM_JOIN', label: 'Socket room refused' },
+            { value: 'RATE_LIMIT_TRIPPED', label: 'Rate limited' },
+          ],
+        },
+        {
+          key: 'sinceHours',
+          label: 'Time window',
+          value: sinceHours,
+          defaultValue: sinceHours,
+          onChange: setSinceHours,
+          options: WINDOWS,
+        },
+        {
+          key: 'excludeAuthorized',
+          label: 'Authorized platform access',
+          value: excludeAuthorized,
+          defaultValue: 'true',
+          onChange: setExcludeAuthorized,
+          options: [
+            { value: 'true', label: 'Attempts only' },
+            { value: '', label: 'Include my own access' },
+          ],
+        },
+      ]}
     />
   );
 }
@@ -857,7 +1138,7 @@ function SecurityTab() {
 /* Audit                                                                      */
 /* -------------------------------------------------------------------------- */
 
-function AuditTab() {
+function AuditTab({ tabBar }) {
   const [crossTenantOnly, setCrossTenantOnly] = useState('');
   const [sinceHours, setSinceHours] = useState('168');
 
@@ -917,6 +1198,7 @@ function AuditTab() {
 
   return (
     <DataTable
+      {...tabBar}
       columns={columns}
       items={items}
       meta={meta}
@@ -932,25 +1214,26 @@ function AuditTab() {
       rowKey={(row) => row._id}
       emptyTitle="No recorded actions"
       emptyDescription="State-changing actions across every school appear here."
-      toolbar={
-        <>
-          <Select
-            aria-label="Filter the actor"
-            value={crossTenantOnly}
-            onChange={(e) => setCrossTenantOnly(e.target.value)}
-            options={[
-              { value: '', label: 'Everyone' },
-              { value: 'true', label: 'System administrators only' },
-            ]}
-          />
-          <Select
-            aria-label="Time window"
-            value={sinceHours}
-            onChange={(e) => setSinceHours(e.target.value)}
-            options={WINDOWS}
-          />
-        </>
-      }
+      filters={[
+        {
+          key: 'crossTenantOnly',
+          label: 'Actor',
+          value: crossTenantOnly,
+          onChange: setCrossTenantOnly,
+          options: [
+            { value: '', label: 'Everyone' },
+            { value: 'true', label: 'System administrators only' },
+          ],
+        },
+        {
+          key: 'sinceHours',
+          label: 'Time window',
+          value: sinceHours,
+          defaultValue: sinceHours,
+          onChange: setSinceHours,
+          options: WINDOWS,
+        },
+      ]}
     />
   );
 }

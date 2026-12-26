@@ -22,10 +22,11 @@ import { ErrorLog } from '../models/ErrorLog.js';
 import { SecurityLog } from '../models/SecurityLog.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { EmergencyEvent } from '../models/EmergencyEvent.js';
-import { notFound, conflict } from '../errors/AppError.js';
+import { notFound, conflict, validationError } from '../errors/AppError.js';
 import { recordAudit } from './auditService.js';
 import { diffFields } from './crudService.js';
 import { generateTemporaryPassword } from './userService.js';
+import { subscribe } from './billingService.js';
 import { hashPassword } from '../utils/password.js';
 import { supportsTransactions } from '../config/db.js';
 import { ROLES } from '../constants/roles.js';
@@ -244,6 +245,36 @@ export async function createSchool(data, { req } = {}) {
     return { school, user };
   });
 
+  /*
+   * Put them on a package in the same act (`SA-19`, `SA-26`).
+   *
+   * Optional, and left out it behaves exactly as before — which is what
+   * keeps every school created before billing shipped working. But a school
+   * created from here on normally arrives on something, which is what makes
+   * "no subscription" a statement about history rather than a hole anybody
+   * can walk through.
+   *
+   * Outside the transaction deliberately. A school with an administrator and
+   * no subscription is a working school that somebody can sell to; a
+   * subscription whose school was rolled back is a billing record pointing
+   * at nothing. If this throws, the school still exists and the failure is
+   * reported — the opposite order would lose the tenant over a catalogue
+   * typo.
+   */
+  let subscription = null;
+  if (data.package?.packageId) {
+    subscription = await subscribe(
+      { actor: { id: req?.user?.id ?? null } },
+      result.school._id,
+      {
+        packageId: data.package.packageId,
+        term: data.package.term,
+        trial: data.package.trial === true,
+      },
+      { req },
+    );
+  }
+
   await recordAudit({
     action: AUDIT_ACTION.SCHOOL_CREATED,
     req,
@@ -255,7 +286,7 @@ export async function createSchool(data, { req } = {}) {
       label: result.school.name,
     },
     // No password here, and no `changes` block that could carry one.
-    context: { administrator: result.user.email },
+    context: { administrator: result.user.email, packageCode: subscription?.packageCode ?? null },
   });
 
   return {
@@ -265,6 +296,7 @@ export async function createSchool(data, { req } = {}) {
       email: result.user.email,
       fullName: result.user.fullName,
     },
+    subscription,
     temporaryPassword,
   };
 }
@@ -411,6 +443,86 @@ async function pagedLogs(model, filter, query, { select, populate }) {
  * endpoint that carried thousands of stack traces would be both enormous and a
  * much larger thing to have leaked by a bug in the client.
  */
+/**
+ * The same change, applied to several schools at once (`SA-14`).
+ *
+ * The row sat pending against "needs the upload seam of `PL-27`", and the
+ * seam turned out to be the wrong answer: a platform operator suspending
+ * eleven schools at the end of a billing cycle is not uploading a file, they
+ * are ticking rows in a list they are already looking at.
+ *
+ * ## It is a loop, not a bulk write
+ *
+ * `updateMany` would be one query and would route around everything that
+ * makes a status change safe: the audit row per school, the suspension
+ * timestamp, the reason, and the reinstatement that has to clear both. So
+ * each school goes through `setSchoolStatus`, which is the same path the
+ * single-school button takes — the only thing "bulk" about this is that the
+ * operator pressed one button.
+ *
+ * ## One school's failure is not the batch's
+ *
+ * A school deleted between the operator loading the list and pressing the
+ * button is an ordinary race, not a reason to leave the other ten unchanged.
+ * Each outcome is recorded and returned, in the same shape a broadcast
+ * reports its deliveries.
+ *
+ * ## No "all schools" switch
+ *
+ * `schoolIds` is required and capped. A bulk endpoint that accepts "every
+ * school" is one keystroke away from suspending the entire customer base,
+ * and there is no operator need that a list of ids does not meet.
+ */
+export const MAX_BULK_SCHOOLS = 100;
+
+export async function bulkSetSchoolStatus(
+  { schoolIds = [], status, reason },
+  { req } = {},
+) {
+  if (schoolIds.length === 0) {
+    throw validationError({ schoolIds: 'Required.' }, 'Choose at least one school.');
+  }
+
+  if (schoolIds.length > MAX_BULK_SCHOOLS) {
+    throw conflict(
+      `That is ${schoolIds.length} schools and the limit is ${MAX_BULK_SCHOOLS} in one operation.`,
+    );
+  }
+
+  const results = [];
+
+  for (const schoolId of schoolIds) {
+    try {
+      const school = await setSchoolStatus(schoolId, { status, reason }, { req });
+      results.push({ schoolId, name: school.name, status: school.status, changed: true });
+    } catch (err) {
+      results.push({ schoolId, changed: false, failureReason: String(err.message).slice(0, 300) });
+    }
+  }
+
+  const changed = results.filter((r) => r.changed);
+
+  await recordAudit({
+    action: AUDIT_ACTION.SCHOOLS_BULK_UPDATED,
+    req,
+    // The platform plane: this happened to many tenants at once, so it
+    // belongs to none of them. Each school also has its own row from
+    // `setSchoolStatus` above.
+    schoolId: null,
+    target: { type: 'School', id: null, label: `${changed.length} schools` },
+    changes: { status: { to: status } },
+    context: { requested: schoolIds.length, changed: changed.length, reason },
+  });
+
+  return {
+    status,
+    requested: schoolIds.length,
+    changed: changed.length,
+    failed: results.length - changed.length,
+    results,
+  };
+}
+
 export function listErrors(query = {}) {
   const filter = logFilter(query);
   if (query.severity) filter.severity = query.severity;

@@ -1,7 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import clsx from 'clsx';
-import { Bus, ClipboardList, LogOut, Siren, Users } from 'lucide-react';
+import { Bus, ClipboardList, LogOut, MessageSquare, Siren, Users } from 'lucide-react';
 
 import { useAuth, usePermission } from '../hooks/useAuth.js';
 import { logout } from '../store/authSlice.js';
@@ -9,6 +9,7 @@ import { PERMISSIONS } from '../constants/permissions.js';
 import { roleLabel } from '../constants/roles.js';
 import { IconButton } from '../components/ui/index.js';
 import { ThemeToggle } from '../components/layout/ThemeToggle.jsx';
+import { NotificationBell } from '../components/layout/NotificationBell.jsx';
 import { ToastRegion } from '../components/layout/ToastRegion.jsx';
 
 /**
@@ -27,8 +28,25 @@ import { ToastRegion } from '../components/layout/ToastRegion.jsx';
  */
 const TABS = [
   { to: '/crew', end: true, label: 'Trip', icon: Bus },
+  /*
+   * Visible to the driver too, now that drivers hold `manifest.view` so that
+   * one-person vehicles can record attendance at all.
+   *
+   * On a bus that carries a caretaker the driver gets the list read-only — the
+   * screen says so and the row actions are not offered. Kept visible rather
+   * than hidden because the one moment a driver needs this screen most is the
+   * one where the caretaker cannot help: a breakdown or an evacuation, where
+   * "who is on my bus" is the question, and a safety answer is never worth
+   * hiding behind a role.
+   */
   { to: '/crew/manifest', label: 'Students', icon: Users, permissions: [PERMISSIONS.MANIFEST_VIEW] },
   { to: '/crew/checklist', label: 'Checks', icon: ClipboardList, permissions: [PERMISSIONS.CHECKLIST_SUBMIT] },
+  {
+    to: '/crew/message',
+    label: 'Tell',
+    icon: MessageSquare,
+    permissions: [PERMISSIONS.CREW_MESSAGE_SEND],
+  },
 ];
 
 export function CrewLayout() {
@@ -57,6 +75,8 @@ export function CrewLayout() {
           <Siren className="size-4" aria-hidden="true" />
           SOS
         </NavLink>
+
+        <NotificationBell to="/crew/notifications" />
 
         <ThemeToggle />
         <IconButton icon={LogOut} label="Sign out" onClick={() => dispatch(logout())} />

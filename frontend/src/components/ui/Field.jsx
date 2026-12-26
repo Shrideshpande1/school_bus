@@ -36,10 +36,19 @@ const shellClasses = (hasError, disabled, extra) =>
     extra,
   );
 
-/** The control itself draws no border of its own — the shell above owns it. */
-const controlClasses = (extra) =>
+/**
+ * The control itself draws no border of its own — the shell above owns it.
+ *
+ * `dense` is a parameter rather than a class appended by the caller because
+ * Tailwind resolves a conflict like `py-1.5 py-0` by stylesheet order, not by
+ * the order they appear in the string. Appending the override left the form
+ * padding in place, and a 12px line inside 6px of padding in a 26px box clips
+ * its own descenders.
+ */
+const controlClasses = (extra, { dense = false } = {}) =>
   clsx(
-    'w-full rounded-sm bg-transparent px-2 py-1.5 text-sm outline-none',
+    'w-full rounded-sm bg-transparent px-2 outline-none',
+    dense ? 'h-full py-0 text-xs' : 'py-1.5 text-sm',
     'text-gray-800 placeholder:text-gray-400 dark:text-gray-100 dark:placeholder:text-gray-500',
     'disabled:cursor-not-allowed',
     extra,
@@ -169,6 +178,15 @@ export const Select = forwardRef(function Select(
     wrapperClassName,
     id,
     children,
+    /**
+     * Sit on a table's toolbar rather than in a form.
+     *
+     * A form control is sized for comfort; a toolbar control is sized to match
+     * the search box and the buttons beside it. Left at its form height this
+     * stood 4px taller than everything else on the row, which is exactly the
+     * kind of difference that is invisible to describe and obvious to look at.
+     */
+    toolbar = false,
     ...props
   },
   ref,
@@ -185,7 +203,7 @@ export const Select = forwardRef(function Select(
       aria-invalid={error ? 'true' : undefined}
       // `appearance-none` would lose the native chevron; keeping it means the
       // control reads as a select on every platform without us drawing one.
-      className={controlClasses(clsx('pr-7', className))}
+      className={controlClasses(clsx('pr-7', className), { dense: toolbar })}
       {...props}
     >
       {placeholder && <option value="">{placeholder}</option>}
@@ -199,7 +217,17 @@ export const Select = forwardRef(function Select(
   );
 
   if (!label && !hint && !error) {
-    return <div className={shellClasses(false, disabled, wrapperClassName)}>{control}</div>;
+    return (
+      <div
+        className={shellClasses(
+          false,
+          disabled,
+          clsx(toolbar && 'h-7 bg-white dark:bg-gray-800', wrapperClassName),
+        )}
+      >
+        {control}
+      </div>
+    );
   }
 
   return (

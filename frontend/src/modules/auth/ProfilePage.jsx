@@ -20,7 +20,6 @@ import {
   ErrorState,
   Input,
   LoadingState,
-  PageHeader,
   Badge,
   ConfirmDialog,
 } from '../../components/ui/index.js';
@@ -90,8 +89,6 @@ export function ProfilePage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Your account" description="Profile, devices and password" />
-
       <Card>
         <CardHeader title="Profile" />
         <CardBody>

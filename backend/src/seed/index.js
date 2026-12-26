@@ -33,16 +33,27 @@ import { Caretaker } from '../models/Caretaker.js';
 import { Teacher } from '../models/Teacher.js';
 import { SchoolClass } from '../models/SchoolClass.js';
 import { Student } from '../models/Student.js';
+import { TransportAssignment } from '../models/TransportAssignment.js';
 import { Route } from '../models/Route.js';
 import { RouteStop } from '../models/RouteStop.js';
+import { Package } from '../models/Package.js';
+import { Subscription } from '../models/Subscription.js';
 
 import { createUser } from '../services/authService.js';
 import { assignStudent } from '../services/transportAssignmentService.js';
 import { linkParent } from '../services/studentService.js';
+import { endOfTerm } from '../services/billingService.js';
 import { ROLES } from '../constants/roles.js';
-import { SCHOOL_STATUS, BUS_OWNERSHIP } from '../constants/domain.js';
+import {
+  SCHOOL_STATUS,
+  BUS_OWNERSHIP,
+  CREW_MODE,
+  SUBSCRIPTION_STATUS,
+  SUBSCRIPTION_TERM,
+} from '../constants/domain.js';
 import { toPoint } from '../utils/geo.js';
 
+import { seedStory } from './story.js';
 import {
   SCHOOL,
   CONTRACTORS,
@@ -217,7 +228,15 @@ async function seed({ fresh }) {
         // Two buses per route, so each route has a morning and afternoon vehicle.
         defaultRouteId: routes[routeKeys[index % routeKeys.length]]._id,
         defaultDriverId: drivers[index]._id,
-        defaultCaretakerId: caretakers[index]._id,
+        /*
+         * A driver-only vehicle takes no caretaker — the model refuses the
+         * combination, because the crew mode is what hands the driver the
+         * manifest and two owners of one list is the ambiguity it exists to
+         * prevent.
+         */
+        crewMode: spec.crewMode ?? CREW_MODE.DRIVER_AND_CARETAKER,
+        defaultCaretakerId:
+          spec.crewMode === CREW_MODE.DRIVER_ONLY ? null : caretakers[index]._id,
       });
 
       // One registered device per bus, so tracking works out of the box.
@@ -225,7 +244,8 @@ async function seed({ fresh }) {
         schoolId: school._id,
         busId: bus._id,
         deviceId: `demo-device-${spec.fleetNumber.toLowerCase()}`,
-        label: `${caretakers[index].firstName}'s phone`,
+        // Whoever is actually aboard carrying it.
+        label: `${(spec.crewMode === CREW_MODE.DRIVER_ONLY ? drivers[index] : caretakers[index]).firstName}'s phone`,
         deviceType: 'PHONE',
       });
     }
@@ -350,11 +370,20 @@ async function seed({ fresh }) {
     });
     await Teacher.updateOne({ _id: teacher._id }, { $set: { userId: user._id } });
 
-    // Every class names its class teacher, so the link reads from both ends.
-    if (classNames[0] && classes[classNames[0]]) {
+    /*
+     * Every class names its class teacher, so the link reads from both ends.
+     *
+     * On `sections[].classTeacherId`, which is where a class teacher actually
+     * lives. This used to set `classTeacherId` on the class root — not a field
+     * on the schema, so Mongoose dropped it without a word, and every section
+     * of every seeded school read "No class teacher" while the teachers were
+     * all assigned.
+     */
+    const first = classNames[0] && classes[classNames[0]];
+    if (first?.sections?.length) {
       await SchoolClass.updateOne(
-        { _id: classes[classNames[0]]._id },
-        { $set: { classTeacherId: teacher._id } },
+        { _id: first._id, 'sections._id': first.sections[0]._id },
+        { $set: { 'sections.$.classTeacherId': teacher._id } },
       );
     }
   }
@@ -381,9 +410,246 @@ async function seed({ fresh }) {
     log(`Students: ${existingStudents} — already present`);
   }
 
+  await fillDriverOnlyBuses({ school, ctx, buses });
+
+  /* The catalogue, and this school's subscription --------------------------- */
+
+  await seedCatalogue(school);
+
+  /* What the school then did with it ---------------------------------------- */
+
+  /*
+   * The organisation above is everything the product *has*. This is everything
+   * it *does* — two finished school days, a morning in progress, the calendar
+   * and announcements around them, the safety records that came out of them,
+   * and a renewal carried from the school asking to the money being confirmed.
+   * Without it every reporting screen in the application opens empty.
+   */
+  log('\nThe flow:');
+  await seedStory({ school });
+
   /* Report ------------------------------------------------------------------ */
 
   await report(school, accounts);
+}
+
+/**
+ * Packages, and put the demo school on one (`SA-18`, `SA-24`).
+ *
+ * The trial is the row that makes the self-serve flow demonstrable: a school
+ * administrator signing in to a school with nothing sold to them can start
+ * it from their own Billing page, see it in the same list as everything
+ * else, and watch it run out. Seven days, because that is what a trial is
+ * for — long enough to look at the product, short enough that somebody has
+ * to decide.
+ *
+ * The demo school itself is put on Standard so the seat counters, the
+ * feature flags and the renewal warnings all have something real to read.
+ * Additive like the rest of the seeder: re-running it changes nothing.
+ */
+async function seedCatalogue(school) {
+  const CATALOGUE = [
+    {
+      name: 'Free trial',
+      code: 'trial',
+      description: 'The whole product for a week. One per school.',
+      pricePerYearPaise: 0,
+      terms: [{ term: SUBSCRIPTION_TERM.ONE_YEAR, discountPercent: 0 }],
+      isTrial: true,
+      trialDays: 7,
+      limits: { maxStudents: 100, maxBuses: 3, maxStaff: 15 },
+      features: {
+        liveTracking: true,
+        routeDeviation: true,
+        emergencyAlerts: true,
+        contractorPortal: false,
+        advancedReports: false,
+        whatsappNotifications: false,
+      },
+      sortOrder: 0,
+    },
+    {
+      name: 'Starter',
+      code: 'starter',
+      description: 'One or two buses, a few hundred children.',
+      pricePerYearPaise: 2_400_000,
+      terms: [
+        { term: SUBSCRIPTION_TERM.ONE_YEAR, discountPercent: 0 },
+        { term: SUBSCRIPTION_TERM.TWO_YEARS, discountPercent: 5 },
+      ],
+      limits: { maxStudents: 300, maxBuses: 5, maxStaff: 30 },
+      features: {
+        liveTracking: true,
+        routeDeviation: true,
+        emergencyAlerts: true,
+        contractorPortal: false,
+        advancedReports: false,
+        whatsappNotifications: false,
+      },
+      sortOrder: 1,
+    },
+    {
+      name: 'Standard',
+      code: 'standard',
+      description: 'Contractors, deviation review and the organisation chart.',
+      pricePerYearPaise: 6_000_000,
+      setupFeePaise: 500_000,
+      terms: [
+        { term: SUBSCRIPTION_TERM.ONE_YEAR, discountPercent: 0 },
+        { term: SUBSCRIPTION_TERM.TWO_YEARS, discountPercent: 7.5 },
+        { term: SUBSCRIPTION_TERM.THREE_YEARS, discountPercent: 12 },
+      ],
+      limits: { maxStudents: 1500, maxBuses: 25, maxStaff: 150 },
+      features: {
+        liveTracking: true,
+        routeDeviation: true,
+        emergencyAlerts: true,
+        contractorPortal: true,
+        advancedReports: false,
+        whatsappNotifications: false,
+      },
+      sortOrder: 2,
+    },
+    {
+      name: 'Enterprise',
+      code: 'enterprise',
+      description: 'Everything, no seat limits.',
+      pricePerYearPaise: 18_000_000,
+      terms: [
+        { term: SUBSCRIPTION_TERM.ONE_YEAR, discountPercent: 0 },
+        { term: SUBSCRIPTION_TERM.THREE_YEARS, discountPercent: 15 },
+      ],
+      limits: { maxStudents: null, maxBuses: null, maxStaff: null },
+      features: {
+        liveTracking: true,
+        routeDeviation: true,
+        emergencyAlerts: true,
+        contractorPortal: true,
+        advancedReports: true,
+        whatsappNotifications: true,
+      },
+      sortOrder: 3,
+    },
+  ];
+
+  const packages = {};
+
+  for (const spec of CATALOGUE) {
+    packages[spec.code] =
+      (await Package.findOne({ code: spec.code })) ?? (await Package.create(spec));
+  }
+
+  log(`Packages: ${Object.keys(packages).length}`);
+
+  const live = await Subscription.findOne({
+    schoolId: school._id,
+    status: { $in: [SUBSCRIPTION_STATUS.TRIAL, SUBSCRIPTION_STATUS.ACTIVE] },
+  });
+
+  if (live) {
+    log(`Subscription: ${live.packageName} — already present`);
+    return;
+  }
+
+  const standard = packages.standard;
+  const quote = standard.quote(SUBSCRIPTION_TERM.ONE_YEAR);
+
+  const startsOn = new Date();
+  startsOn.setUTCHours(0, 0, 0, 0);
+  const endsOn = endOfTerm(startsOn, quote.years);
+
+  const subscription = await Subscription.create({
+    schoolId: school._id,
+    packageId: standard._id,
+    packageName: standard.name,
+    packageCode: standard.code,
+    term: quote.term,
+    years: quote.years,
+    isTrial: false,
+    currency: standard.currency,
+    pricePerYearPaise: quote.pricePerYearPaise,
+    discountPercent: quote.discountPercent,
+    grossPaise: quote.grossPaise,
+    netPaise: quote.netPaise,
+    setupFeePaise: quote.setupFeePaise,
+    limits: standard.limits,
+    features: standard.features,
+    status: SUBSCRIPTION_STATUS.ACTIVE,
+    startsOn,
+    endsOn,
+    renewalDueOn: new Date(endsOn.getTime() - 30 * 86_400_000),
+  });
+
+  await School.updateOne({ _id: school._id }, { $set: { features: standard.features } });
+
+  log(`Subscription: ${subscription.packageName} until ${endsOn.toISOString().slice(0, 10)}`);
+}
+
+/**
+ * Put children on the one-person vehicles.
+ *
+ * On a fresh seed the van takes its share through the ordinary rotation in
+ * `seedFamilies`. On a re-run against a database that already has students
+ * that code does not run at all, so a van added after the fact stays empty —
+ * and an empty van demonstrates nothing, which is the opposite of why it is
+ * seeded.
+ *
+ * The move goes through `assignStudent`, so the previous assignment is closed
+ * rather than edited and the children arrive with the same history any real
+ * transfer would leave. It runs only when the vehicle has nobody on it, which
+ * is what makes re-running the seeder safe.
+ */
+async function fillDriverOnlyBuses({ school, ctx, buses }) {
+  const inForce = { effectiveTo: null };
+
+  for (const bus of buses.filter((b) => b.crewMode === CREW_MODE.DRIVER_ONLY)) {
+    const already = await TransportAssignment.countDocuments({
+      schoolId: school._id,
+      busId: bus._id,
+      ...inForce,
+    });
+
+    if (already > 0 || !bus.defaultRouteId) continue;
+
+    const siblings = buses
+      .filter(
+        (b) =>
+          String(b._id) !== String(bus._id) &&
+          String(b.defaultRouteId) === String(bus.defaultRouteId),
+      )
+      .map((b) => b._id);
+
+    if (siblings.length === 0) continue;
+
+    // Half the van, so the vehicle it came from still looks like a running bus.
+    const wanted = Math.max(1, Math.floor(bus.capacity / 2));
+
+    const donors = await TransportAssignment.find({
+      schoolId: school._id,
+      busId: { $in: siblings },
+      ...inForce,
+    })
+      .limit(wanted)
+      .lean();
+
+    let moved = 0;
+    for (const assignment of donors) {
+      try {
+        await assignStudent(ctx, {
+          studentId: assignment.studentId,
+          busId: bus._id,
+          routeId: bus.defaultRouteId,
+          pickupStopId: assignment.pickupStopId,
+          dropStopId: assignment.dropStopId,
+        });
+        moved += 1;
+      } catch (err) {
+        log(`  ${bus.fleetNumber}: ${err.message}`);
+      }
+    }
+
+    if (moved) log(`${bus.fleetNumber}: ${moved} students moved onto the driver-only vehicle`);
+  }
 }
 
 /**
@@ -530,6 +796,7 @@ async function report(school, accounts) {
     ['Transport manager', 'transport@xyzschool.test'],
     ['Contractor admin', `admin@${CONTRACTORS[0].key}transport.test`],
     ['Driver', 'rahul.patil@xyzschool.test'],
+    ['Driver (van, solo)', 'vikram.salunkhe@xyzschool.test'],
     ['Caretaker', 'sneha.jadhav@xyzschool.test'],
     ['Teacher', 'sharma@xyzschool.test'],
     ['Parent (3 children)', FEATURED_PARENT.email],
@@ -539,8 +806,9 @@ async function report(school, accounts) {
   for (const [label, email] of headline) log(`  ${label.padEnd(width)}  ${email}`);
 
   log('\nNext:');
-  log('  npm run seed:trip     create today’s morning trip');
+  log('  npm run seed:trip     rebuild today’s trips from scratch');
   log('  npm run simulate      drive the buses along their routes');
+  log('  npm run seed:story    re-run the operational history on its own');
   void accounts;
 }
 

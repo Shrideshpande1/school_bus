@@ -69,6 +69,10 @@ export function parseFilters(query = {}, spec = {}) {
 export const asString = (v) => (typeof v === 'string' ? v.trim() : undefined);
 export const asBoolean = (v) => (v === 'true' ? true : v === 'false' ? false : undefined);
 export const asEnum = (values) => (v) => (values.includes(v) ? v : undefined);
+export const asNumber = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+};
 export const asDate = (v) => {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? undefined : d;

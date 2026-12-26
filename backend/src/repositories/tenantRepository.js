@@ -14,7 +14,7 @@
  * and relationship checks in services. Any one of them failing should still
  * leave a child's location invisible to the wrong school.
  */
-import { AppError, notFound } from '../errors/AppError.js';
+import { AppError, notFound, forbidden } from '../errors/AppError.js';
 import { ERROR_CODES } from '../constants/errorCodes.js';
 import { parsePagination, parseSort } from '../utils/pagination.js';
 import mongoose from 'mongoose';
@@ -22,7 +22,9 @@ import mongoose from 'mongoose';
 /**
  * @typedef {object} TenantContext
  * @property {string} schoolId
- * @property {object} [actor] the authenticated principal, for relationship scoping
+ * @property {object} [actor] the authenticated principal
+ * @property {import('../services/scopeService.js').RelationshipScope|null} [scope]
+ *   the relationship boundary below the tenant, resolved by `resolveTenant`
  */
 
 export class TenantRepository {
@@ -41,16 +43,27 @@ export class TenantRepository {
   }
 
   /**
-   * Force the tenant onto a filter.
+   * Force the tenant — and the relationship, where there is one — onto a filter.
    *
    * Spread order is the point: `schoolId` goes *after* the caller's filter, so a
-   * client-supplied one cannot survive even if it reached this far.
+   * client-supplied one cannot survive even if it reached this far. The
+   * relationship fragment goes after it for the same reason, and because a
+   * contractor's own `contractorId=` query parameter must not widen it.
+   *
+   * `ctx.scope` is null for everyone not narrowed by a relationship, which is
+   * every school administrator and transport manager — for them this is the
+   * same single-key filter it has always been.
    */
   scope(ctx, filter = {}) {
     if (!ctx?.schoolId) {
       throw new AppError(ERROR_CODES.TENANT_REQUIRED, 'No school context for this query.');
     }
-    return { ...filter, schoolId: new mongoose.Types.ObjectId(String(ctx.schoolId)) };
+
+    const scoped = { ...filter, schoolId: new mongoose.Types.ObjectId(String(ctx.schoolId)) };
+
+    // Default-deny lives in `filterFor`: a collection the principal has no
+    // declared path to comes back matching nothing, not matching everything.
+    return ctx.scope ? { ...scoped, ...ctx.scope.filterFor(this.resourceName) } : scoped;
   }
 
   /**
@@ -129,9 +142,29 @@ export class TenantRepository {
     const q = typeof term === 'string' ? term.trim() : '';
     if (!q || this.searchable.length === 0) return {};
 
-    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(escaped, 'i');
-    return { $or: this.searchable.map((field) => ({ [field]: regex })) };
+    /*
+     * Word by word, all of them, each against any allowlisted field.
+     *
+     * One regex over the whole term only ever matched one field, so searching
+     * for a person by the name you would actually say — "Aarav Deshpande" —
+     * found nothing: the first name is in one field, the surname in another,
+     * and no single field holds both. Requiring every word to match somewhere
+     * finds them, and narrows rather than widens as you type, which is what a
+     * search box is expected to do.
+     *
+     * Capped, because each word is another `$and` branch and a paragraph
+     * pasted into a search box should not become a forty-clause query.
+     */
+    const words = q.split(/\s+/).filter(Boolean).slice(0, 6);
+
+    // Escaped before it becomes a regex: user input must never be able to
+    // supply a catastrophically backtracking pattern.
+    const matching = (word) => {
+      const regex = new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      return { $or: this.searchable.map((field) => ({ [field]: regex })) };
+    };
+
+    return words.length === 1 ? matching(words[0]) : { $and: words.map(matching) };
   }
 
   /**
@@ -154,16 +187,53 @@ export class TenantRepository {
     return this.model.exists(this.scope(ctx, filter));
   }
 
+  /**
+   * An aggregation with the tenant — and the relationship — forced on as the
+   * first stage.
+   *
+   * Same contract as `scope()`: the caller cannot opt out, and a collection a
+   * contractor has no declared path to matches nothing rather than everything.
+   * Counting is the one read that kept being written against the raw model,
+   * because `$group` has no equivalent of `find().scope()` — and a `$match`
+   * written by hand is a `$match` that `scopeService` never sees. The org chart
+   * counts children per bus and per class, so it needs this to be able to count
+   * without stepping outside the boundary.
+   *
+   * Stages the caller supplies run after the scope, so they can narrow it
+   * further but never widen it.
+   */
+  aggregate(ctx, pipeline = []) {
+    return this.model.aggregate([{ $match: this.scope(ctx) }, ...pipeline]);
+  }
+
   /* ---------------------------------------------------------------------- */
   /* Writes                                                                 */
   /* ---------------------------------------------------------------------- */
 
-  /** The tenant is stamped from context, never taken from the payload. */
+  /**
+   * The tenant is stamped from context, never taken from the payload — and so
+   * is the relationship.
+   *
+   * A contractor creating a driver does not get to say whose driver it is: the
+   * stamp goes on last and overwrites a `contractorId` in the body. Without
+   * that, read scoping would be decorative — anyone narrowed to their own rows
+   * could simply create rows belonging to someone else.
+   */
   async create(ctx, data, { session } = {}) {
     if (!ctx?.schoolId) {
       throw new AppError(ERROR_CODES.TENANT_REQUIRED, 'No school context for this write.');
     }
-    const [doc] = await this.model.create([{ ...data, schoolId: ctx.schoolId }], session ? { session } : {});
+
+    let payload = { ...data, schoolId: ctx.schoolId };
+
+    if (ctx.scope) {
+      if (!ctx.scope.mayCreate(this.resourceName)) {
+        throw forbidden(`You cannot create a ${this.resourceName.toLowerCase()}.`);
+      }
+      payload = { ...payload, ...ctx.scope.stampFor(this.resourceName) };
+    }
+
+    const [doc] = await this.model.create([payload], session ? { session } : {});
     return doc;
   }
 
@@ -174,7 +244,14 @@ export class TenantRepository {
    * not an update, and allowing it here would be a quiet way across the boundary.
    */
   async updateById(ctx, id, data, { session, select } = {}) {
-    const { schoolId: _ignored, _id: _alsoIgnored, publicId: _immutable, ...safe } = data;
+    const { schoolId: _ignored, _id: _alsoIgnored, publicId: _immutable, ...rest } = data;
+
+    /*
+     * Same reasoning one level down. `scope()` already stops a contractor
+     * updating a record they do not own; this stops them handing one of their
+     * own to somebody else, which would be a quiet way out of their own scope.
+     */
+    const safe = ctx?.scope ? { ...rest, ...ctx.scope.stampFor(this.resourceName) } : rest;
 
     const doc = await this.model
       .findOneAndUpdate(this.scope(ctx, TenantRepository.identify(id)), { $set: safe }, {

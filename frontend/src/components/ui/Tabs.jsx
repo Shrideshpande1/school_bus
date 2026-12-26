@@ -22,8 +22,18 @@ import clsx from 'clsx';
  * @param {(value:string) => void} props.onChange
  * @param {string} [props.label]   accessible name for the strip
  * @param {string} [props.panelId] id of the panel these tabs control
+ * @param {boolean} [props.inline] sit inside a table's toolbar band rather than
+ *   standing alone above it — see `DataTable`'s `tabs` prop
  */
-export function Tabs({ tabs, value, onChange, label = 'Sections', panelId, className }) {
+export function Tabs({
+  tabs,
+  value,
+  onChange,
+  label = 'Sections',
+  panelId,
+  inline = false,
+  className,
+}) {
   const strip = useRef(null);
 
   const onKeyDown = (event) => {
@@ -51,8 +61,15 @@ export function Tabs({ tabs, value, onChange, label = 'Sections', panelId, class
       aria-label={label}
       onKeyDown={onKeyDown}
       className={clsx(
-        'flex gap-1 overflow-x-auto border-b border-gray-200 pb-px dark:border-gray-700',
+        'flex gap-1 overflow-x-auto',
         '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+        inline
+          ? // The band it sits in already draws the rule. `self-stretch` plus
+            // the negative margin makes each tab span the band's full height,
+            // so the selected one's underline lands exactly on that rule and
+            // reads as joined to the rows below rather than floating above it.
+            '-my-1.5 self-stretch items-stretch'
+          : 'border-b border-gray-200 pb-px dark:border-gray-700',
         className,
       )}
     >
@@ -69,7 +86,7 @@ export function Tabs({ tabs, value, onChange, label = 'Sections', panelId, class
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.value)}
             className={clsx(
-              'shrink-0 whitespace-nowrap rounded-t-sm px-3 py-2 text-sm font-medium transition-colors',
+              'shrink-0 whitespace-nowrap rounded-t-sm px-2.5 py-1.5 text-sm font-medium transition-colors',
               'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400',
               selected
                 ? 'border-b-2 border-brand-500 text-brand-600 dark:text-brand-400'

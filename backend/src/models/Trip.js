@@ -11,7 +11,14 @@
  * forty entries. A join would buy nothing.
  */
 import mongoose from 'mongoose';
-import { TRIP_TYPE, TRIP_STATUS, CHECKLIST_ITEMS, canTransition, isTripActive } from '../constants/domain.js';
+import {
+  TRIP_TYPE,
+  TRIP_STATUS,
+  CHECKLIST_ITEMS,
+  CREW_MODE,
+  canTransition,
+  isTripActive,
+} from '../constants/domain.js';
 import { optionalPoint } from './shared/pointSchema.js';
 import { tripPublicId } from '../utils/publicId.js';
 import { Counter } from './Counter.js';
@@ -81,10 +88,62 @@ const tripSchema = new Schema(
     driverId: { type: Schema.Types.ObjectId, ref: 'Driver', default: null },
     caretakerId: { type: Schema.Types.ObjectId, ref: 'Caretaker', default: null },
 
+    /**
+     * How this run was crewed, frozen at creation from `Bus.crewMode`.
+     *
+     * Frozen for the same reason `busCapacity` is, and for one more: this field
+     * decides whether the driver was allowed to touch the manifest. An
+     * attendance event is permanent and has to stay explicable years later, so
+     * the authority behind it cannot be a live field on the vehicle that
+     * somebody may flip next term. Who was permitted to mark a child aboard on
+     * the 4th of February is answered by the trip, not by the bus as it stands
+     * today.
+     */
+    crewMode: {
+      type: String,
+      enum: Object.values(CREW_MODE),
+      default: CREW_MODE.DRIVER_AND_CARETAKER,
+    },
+
     tripType: { type: String, enum: Object.values(TRIP_TYPE), required: true, index: true },
 
     /** Calendar day at UTC midnight, so a day's trips group regardless of timezone. */
     serviceDate: { type: Date, required: true, index: true },
+
+    /**
+     * What this bus could seat on the day it ran, frozen at creation.
+     *
+     * `Bus.capacity` is a live field that an administrator edits — a vehicle is
+     * refitted, a row of seats comes out, somebody corrects a typo. Measuring a
+     * trip from last March against the number sitting on the bus today means a
+     * single edit restates every utilisation figure the school has ever seen,
+     * silently and retrospectively. The same reason the crew are recorded here
+     * rather than read from the bus: this is history, and history does not get
+     * to change when a form is saved.
+     *
+     * Null on every trip created before this existed. There is no migration
+     * that could invent the number — the old value is genuinely unknown — so
+     * readers count those trips as *unmeasured* and say so, rather than
+     * quietly substituting today's capacity and producing a figure that looks
+     * like a measurement.
+     */
+    busCapacity: { type: Number, default: null, min: 0 },
+
+    /**
+     * When this trip was *supposed* to leave, frozen at creation.
+     *
+     * Derived from the route's `morningStartTime`/`afternoonStartTime` in the
+     * school's timezone. Frozen for the capacity reason above: a timetable is
+     * edited when the timetable changes, and a route moved from 07:30 to 07:15
+     * must not turn a year of punctual mornings into a year of fifteen-minute
+     * delays.
+     *
+     * Null when the route carries no planned time for this trip type, which is
+     * a legitimate state — a school can run buses without publishing a
+     * timetable. `delayMinutes` is then null too, because there is nothing to
+     * be late against.
+     */
+    scheduledDepartureAt: { type: Date, default: null },
 
     status: {
       type: String,
@@ -134,8 +193,31 @@ const tripSchema = new Schema(
 
     timeline: { type: [timelineEntrySchema], default: [] },
 
-    /** Minutes late against the route's scheduled departure. */
-    delayMinutes: { type: Number, default: 0 },
+    /**
+     * Minutes late against the route's scheduled departure, written once when
+     * the trip starts.
+     *
+     * **Departure, not arrival.** Arrival delay would be the more interesting
+     * number and this product cannot honestly produce it: `RouteStop` carries a
+     * planned time, but a trip records only `lastStopArrivedAt` — the most
+     * recent arrival, overwritten at every stop — so there is no per-stop
+     * actual to compare a per-stop plan against. Reporting a delay computed
+     * from the one timestamp that survives would be a guess wearing a unit.
+     * When stop arrivals are recorded individually, an arrival figure belongs
+     * beside this one rather than replacing it.
+     *
+     * **Signed.** Negative means the bus left *early*, which is not a smaller
+     * version of being on time: a child who reaches their stop at the printed
+     * time and finds the bus already gone is a worse outcome than one who
+     * waits. Clamping at zero would hide the failure that matters more, so the
+     * sign is kept and the reports count early departures separately.
+     *
+     * Null until the trip starts, and null forever on a trip whose route had
+     * no timetable or that predates `scheduledDepartureAt`. Null is not zero:
+     * zero is "left on the minute", and defaulting unstarted trips to it would
+     * make every scheduled trip count as a punctual one.
+     */
+    delayMinutes: { type: Number, default: null },
 
     cancelledReason: { type: String, maxlength: 500 },
     notes: { type: String, maxlength: 2000 },

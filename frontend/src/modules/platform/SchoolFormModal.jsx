@@ -1,12 +1,14 @@
+import { useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useDispatch } from 'react-redux';
 
-import { platform as platformApi } from '../../api/resources.js';
-import { useMutation } from '../../hooks/useResource.js';
+import { platform as platformApi, platformBilling } from '../../api/resources.js';
+import { useMutation, useRecord } from '../../hooks/useResource.js';
 import { addToast } from '../../store/uiSlice.js';
-import { Alert, Button, Drawer, Input } from '../../components/ui/index.js';
+import { Alert, Button, Drawer, Input, Select } from '../../components/ui/index.js';
+import { formatPaise, TERM_LABEL } from '../billing/billingLook.js';
 
 /**
  * Create a tenant, or edit one.
@@ -35,6 +37,15 @@ const createSchema = z.object({
   adminLastName: z.string().trim().max(80).optional(),
   adminEmail: z.string().trim().toLowerCase().email('Enter a valid email address.'),
   adminPhone: z.string().trim().max(20).optional(),
+  /**
+   * What they are being put on (`SA-19`, `SA-26`).
+   *
+   * Optional in the schema because a school can still be created and sold to
+   * later — but the form asks for it, because a school that arrives on
+   * nothing is one the access gate has to leave wide open for ever.
+   */
+  packageId: z.string().trim().optional(),
+  term: z.string().trim().optional(),
 });
 
 const editSchema = z.object({
@@ -73,10 +84,28 @@ export function SchoolFormModal({ school, onClose, onCreated, onSaved }) {
       adminLastName: '',
       adminEmail: '',
       adminPhone: '',
+      packageId: '',
+      term: 'ONE_YEAR',
     },
   });
 
   const name = watch('name');
+  const packageId = watch('packageId');
+  const term = watch('term');
+
+  /*
+   * The catalogue, loaded only when creating. An edit does not re-sell, and
+   * a school's package is changed from its own billing drawer where the
+   * replaced subscription is visible.
+   */
+  const catalogueFetcher = useCallback(
+    () => (isEdit ? Promise.resolve([]) : platformBilling.packages({})),
+    [isEdit],
+  );
+  const { data: packages } = useRecord(catalogueFetcher, isEdit ? 'none' : 'packages-for-school');
+
+  const chosen = (packages ?? []).find((p) => p.publicId === packageId);
+  const quote = chosen?.terms?.find((t) => t.term === term);
 
   const save = useMutation((values) => {
     const common = {
@@ -96,6 +125,18 @@ export function SchoolFormModal({ school, onClose, onCreated, onSaved }) {
         ...(values.adminLastName ? { lastName: values.adminLastName } : {}),
         ...(values.adminPhone ? { phone: values.adminPhone } : {}),
       },
+      ...(values.packageId
+        ? {
+            package: {
+              packageId: values.packageId,
+              term: values.term || 'ONE_YEAR',
+              // A trial package is sold as a trial; everything else is sold.
+              trial: Boolean(
+                (packages ?? []).find((p) => p.publicId === values.packageId)?.isTrial,
+              ),
+            },
+          }
+        : {}),
     });
   });
 
@@ -212,8 +253,63 @@ export function SchoolFormModal({ school, onClose, onCreated, onSaved }) {
         )}
 
         {!isEdit && (
-          <Alert variant="info" title="The school starts on trial">
-            A temporary password for the administrator is shown to you once, on the next screen.
+          <fieldset className="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
+            <legend className="px-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+              Package
+            </legend>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              What they start on. Leaving it empty creates the school with no subscription, which
+              means no seat limits and no expiry — correct for a school you are migrating, and
+              wrong for a new customer.
+            </p>
+
+            <Select
+              label="Package"
+              placeholder="No package — unlimited and never expires"
+              options={(packages ?? []).map((p) => ({
+                value: p.publicId,
+                label: p.isTrial
+                  ? `${p.name} — ${p.trialDays}-day trial`
+                  : `${p.name} — ${formatPaise(p.pricePerYearPaise, p.currency)} a year`,
+              }))}
+              {...register('packageId')}
+            />
+
+            {chosen && !chosen.isTrial && (
+              <Select
+                label="Term"
+                options={(chosen.terms ?? []).map((t) => ({
+                  value: t.term,
+                  label: `${TERM_LABEL[t.term] ?? t.term}${
+                    t.discountPercent > 0 ? ` — ${t.discountPercent}% off` : ''
+                  }`,
+                }))}
+                {...register('term')}
+              />
+            )}
+
+            {chosen?.isTrial && (
+              <Alert variant="info">
+                {chosen.trialDays} days, free, ending on a date. They can buy a package from their
+                own Billing page before it runs out.
+              </Alert>
+            )}
+
+            {chosen && !chosen.isTrial && quote && (
+              <p className="text-sm text-gray-600 dark:text-gray-300">
+                The term starts today and is sold at{' '}
+                <span className="font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+                  {formatPaise(chosen.pricePerYearPaise, chosen.currency)}
+                </span>{' '}
+                a year. Raise the invoice from the school's own billing drawer afterwards.
+              </p>
+            )}
+          </fieldset>
+        )}
+
+        {!isEdit && (
+          <Alert variant="info" title="One temporary password, shown once">
+            The administrator's temporary password appears on the next screen and nowhere else.
           </Alert>
         )}
       </form>

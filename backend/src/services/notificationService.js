@@ -19,11 +19,13 @@
  * Messages are deliberately factual and bare (docs/WORKFLOWS.md §76): "Aarav
  * boarded BUS-001 at 07:42." No speculation, no detail a parent cannot act on.
  */
+import mongoose from 'mongoose';
 import { Notification } from '../models/Notification.js';
 import { Student } from '../models/Student.js';
 import { User } from '../models/User.js';
 import { School } from '../models/School.js';
 import { enqueueNotification } from '../queues/index.js';
+import * as pushService from './pushService.js';
 import { emitToUser } from '../sockets/index.js';
 import { logger } from '../config/logger.js';
 import {
@@ -165,6 +167,19 @@ function render(event, context, timezone) {
         priority: NOTIFICATION_PRIORITY.HIGH,
       };
 
+    /*
+     * The one event whose words the system did not choose. An announcement is
+     * written by a person, so the title and body arrive rendered and the
+     * table's job is only to classify it.
+     */
+    case NOTIFICATION_EVENT.ANNOUNCEMENT:
+      return {
+        title: context.title ?? 'A message from the school',
+        body: context.body ?? '',
+        category: NOTIFICATION_CATEGORY.SCHOOL,
+        priority: context.priority ?? NOTIFICATION_PRIORITY.NORMAL,
+      };
+
     default:
       return {
         title: context.title ?? 'Update',
@@ -208,7 +223,7 @@ async function guardiansOf(schoolId, studentId) {
  * By permission, not by role, so a school that creates its own operations role
  * gets the alerts without this list being edited.
  */
-async function staffWithPermission(schoolId, permission) {
+export async function staffWithPermission(schoolId, permission) {
   const staff = await User.find({
     schoolId,
     status: 'ACTIVE',
@@ -327,6 +342,8 @@ export async function deliver(params) {
       busId: context.busId ?? null,
       busFleetNumber: context.busFleetNumber,
       stopName: context.stopName,
+      announcementId: context.announcementId ?? null,
+      announcementPublicId: context.announcementPublicId,
     },
     occurredAt,
     deliveries: [
@@ -352,23 +369,143 @@ export async function deliver(params) {
     });
   }
 
-  log.info({ event, recipients: created.length }, 'Notifications delivered');
+  /*
+   * The second channel (`PL-11`, `PA-07`).
+   *
+   * After the rows exist and after the socket nudge, never instead of either.
+   * The stored notification is the record and the socket is what updates an
+   * open app; push is only how somebody who is *not* looking at the app finds
+   * out — which, for "your child was not on the bus", is the case that matters.
+   *
+   * Awaited rather than fired and forgotten, because the delivery rows below
+   * are part of this notification's record and a caller that returned before
+   * they were written would leave every PUSH row stuck at PENDING. The worker
+   * that runs `deliver` is a queue job; a second or two of push fan-out is
+   * exactly what it is for.
+   */
+  const pushed = await deliverPush(schoolId, created, rendered);
 
-  return { created: created.length };
+  log.info(
+    { event, recipients: created.length, pushed: pushed.sent, pushSkipped: pushed.skipped },
+    'Notifications delivered',
+  );
+
+  return { created: created.length, pushed: pushed.sent };
+}
+
+/**
+ * Send the push copy and record what happened to it.
+ *
+ * Every notification gets a `PUSH` delivery row, including `SKIPPED` ones.
+ * "This person has no push subscription" and "we never tried" look identical
+ * without it, and the first is the normal state for most staff accounts while
+ * the second is a bug — the kind that hides for months because the in-app copy
+ * arrived and nobody noticed the other one had not.
+ *
+ * Nothing here can fail the caller. The notifications are already stored and
+ * already on screen; a vendor's push endpoint being unreachable is not a reason
+ * to undo that.
+ */
+async function deliverPush(schoolId, created, rendered) {
+  if (!pushService.enabled() || created.length === 0) return { sent: 0, skipped: 0 };
+
+  try {
+    const outcomes = await pushService.sendToUsers({
+      schoolId,
+      messages: created.map((notification) => ({
+        userId: notification.userId,
+        /*
+         * The rendered sentence and the classification, and nothing else — no
+         * student id, no trip id, nothing that would let a holder of the
+         * payload ask the API a question. See the note at the top of
+         * `pushService`. `publicId` is the tag, so a second boarding alert for
+         * the same child replaces the first on the lock screen rather than
+         * stacking beside it.
+         */
+        payload: {
+          id: notification.publicId,
+          title: rendered.title,
+          body: rendered.body,
+          priority: rendered.priority,
+          tag: notification.publicId,
+          url: '/notifications',
+        },
+      })),
+    });
+
+    const attemptedAt = new Date();
+    let sent = 0;
+    let skipped = 0;
+
+    const writes = created.map((notification) => {
+      const status = outcomes.get(String(notification.userId)) ?? 'SKIPPED';
+      if (status === 'SENT') sent += 1;
+      if (status === 'SKIPPED') skipped += 1;
+
+      return {
+        updateOne: {
+          filter: { _id: notification._id },
+          update: {
+            $push: {
+              deliveries: { channel: NOTIFICATION_CHANNEL.PUSH, status, attemptedAt },
+            },
+          },
+        },
+      };
+    });
+
+    // One round trip for the whole fan-out; see the same reasoning in pushService.
+    await Notification.bulkWrite(writes, { ordered: false });
+
+    return { sent, skipped };
+  } catch (err) {
+    log.error({ err: err.message }, 'Push fan-out failed');
+    return { sent: 0, skipped: 0 };
+  }
 }
 
 /* -------------------------------------------------------------------------- */
 /* Reading                                                                    */
 /* -------------------------------------------------------------------------- */
 
-export function listFor(userId, { limit = 50, unreadOnly = false } = {}) {
+/**
+ * One person's inbox.
+ *
+ * `category` and `unreadOnly` narrow it; the notification centre (`SC-24`)
+ * needs both, because a school administrator's inbox carries operational
+ * alerts and school announcements in the same stream and they are read for
+ * different reasons.
+ *
+ * Still a tail rather than a paginated collection. The question this answers
+ * is "what has happened recently", which is answered by the top of a short
+ * list — and the rows expire after ninety days anyway, so there is no deep
+ * history to page through.
+ */
+export function listFor(userId, { limit = 50, unreadOnly = false, category } = {}) {
   const filter = { userId };
   if (unreadOnly) filter.readAt = null;
+  if (category) filter.category = category;
 
   return Notification.find(filter)
     .sort({ occurredAt: -1 })
     .limit(Math.min(limit, 200))
     .lean();
+}
+
+/**
+ * How many unread in each category, for the centre's filter chips.
+ *
+ * One aggregation rather than one count per category: the chips are rendered
+ * together and a screen that fires four counts to label four buttons is four
+ * round trips for a number.
+ */
+export async function unreadByCategory(userId) {
+  const rows = await Notification.aggregate([
+    { $match: { userId: new mongoose.Types.ObjectId(String(userId)), readAt: null } },
+    { $group: { _id: '$category', count: { $sum: 1 } } },
+  ]);
+
+  return Object.fromEntries(rows.map((row) => [row._id, row.count]));
 }
 
 export const unreadCount = (userId) => Notification.countDocuments({ userId, readAt: null });
@@ -383,4 +520,12 @@ export const markRead = (userId, notificationPublicId) =>
 export const markAllRead = (userId) =>
   Notification.updateMany({ userId, readAt: null }, { $set: { readAt: new Date() } });
 
-export default { notify, deliver, listFor, unreadCount, markRead, markAllRead };
+export default {
+  notify,
+  deliver,
+  listFor,
+  unreadCount,
+  unreadByCategory,
+  markRead,
+  markAllRead,
+};

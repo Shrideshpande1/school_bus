@@ -33,23 +33,30 @@ Start here. Each lands on the part of the product that role is built for.
 | School admin | `admin@xyzschool.test` | 64 | `/dashboard` — fleet, people, routes |
 | Transport manager | `transport@xyzschool.test` | 41 | `/dashboard` — ops without user admin |
 | Contractor admin | `admin@abctransport.test` | 19 | `/dashboard` — their own 4 buses only |
-| Driver | `rahul.patil@xyzschool.test` | 13 | `/crew` — vehicle check, start trip |
+| Driver | `rahul.patil@xyzschool.test` | 17 | `/crew` — vehicle check, start trip |
+| Driver, solo | `vikram.salunkhe@xyzschool.test` | 17 | `/crew` — VAN-009, no caretaker aboard |
 | Caretaker | `sneha.jadhav@xyzschool.test` | 16 | `/crew` — student manifest |
 | Teacher | `sharma@xyzschool.test` | 4 | `/dashboard` — own classes |
 | Parent | `deshpande@example.test` | 6 | `/family` — three children |
 
 ### What to notice
 
-**The driver cannot record attendance.** `rahul.patil@` holds `trip.start` but
-not `student.board` — the crew app shows them the checklist and the trip, never
-the manifest. A driver working a student list is a driver not watching the road.
+**The driver cannot record attendance — unless nobody else can.**
+`rahul.patil@` drives BUS-001, which carries a caretaker, so the student list
+opens read-only: a driver working a manifest is a driver not watching the road.
 Sign in as the caretaker for that.
 
-**The contractor admin sees four buses, not eight.** `admin@abctransport.test`
+`vikram.salunkhe@` drives VAN-009, a sixteen-seat minivan with nobody else
+aboard. The bus is marked `DRIVER_ONLY`, so the same role on the same screen
+gets the full manifest, because the alternative is a vehicle on which no child
+is recorded at all. Both drivers hold the same four attendance permissions; the
+bus decides which of them may use them.
+
+**The contractor admin sees four buses, not nine.** `admin@abctransport.test`
 is narrowed by `contractorId`, not by the permission set. Sign in as
 `admin@sharadatransport.test` to see a different two.
 
-**The parent sees three buses out of eight — while those trips are running.**
+**The parent sees three buses out of nine — while those trips are running.**
 The Deshpande family has three children on three different routes, so with the
 whole fleet out they see BUS-001, BUS-002 and BUS-003. Between trips they see
 none: a guardian may watch the bus their child is actually travelling on today,
@@ -83,7 +90,8 @@ inside a tenant, and every such access is written to `securityLogs`.
 | `admin@abctransport.test` | Vikram Shinde | ABC Transport | 4 buses |
 | `admin@sharadatransport.test` | Manisha Kale | Sharada Travels | 2 buses |
 
-The remaining two buses are school-owned, so neither contractor can see them.
+The remaining three vehicles are school-owned, so neither contractor can see
+them — BUS-007, BUS-008 and the VAN-009 minivan.
 
 ## Drivers
 
@@ -97,6 +105,7 @@ The remaining two buses are school-owned, so neither contractor can see them.
 | `nitin.chavan@xyzschool.test` | Nitin Chavan | BUS-006 |
 | `santosh.gaikwad@xyzschool.test` | Santosh Gaikwad | BUS-007 |
 | `prakash.sutar@xyzschool.test` | Prakash Sutar | BUS-008 |
+| `vikram.salunkhe@xyzschool.test` | Vikram Salunkhe | VAN-009 — driver only, owns the manifest |
 
 ## Caretakers
 
@@ -153,7 +162,7 @@ Then sign in as `admin@xyzschool.test` and open **Live fleet**. Eight buses move
 across a map of Latur and stop arrivals appear as they happen.
 
 Sign in as `deshpande@example.test` in a second browser to see the same moment
-from a parent's side — three buses, not eight. Run `seed:trip` without
+from a parent's side — three buses, not nine. Run `seed:trip` without
 `--start` and they see none, because no trip is running.
 
 ### Suggested walkthrough
@@ -168,6 +177,9 @@ from a parent's side — three buses, not eight. Run `seed:trip` without
    `trip.override_reconciliation`.
 4. **School admin** → end it with an override and a reason. Both are kept
    permanently on the trip and in the audit log.
+5. **Driver** `vikram.salunkhe@` → the same crew app on VAN-009, with no
+   caretaker. The student list is his: mark children aboard, drop them off and
+   end the trip without anyone else signing in.
 
 ## Checking these are current
 

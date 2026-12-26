@@ -56,7 +56,7 @@ export function TemporaryPasswordDialog({ title, name, email, password, onClose 
         </Alert>
 
         <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+          <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
             Temporary password
           </p>
           <div className="flex items-center gap-2">

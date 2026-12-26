@@ -11,6 +11,23 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 
     <!--
+      Installable (`PL-10`). The manifest is what makes "Add to home screen"
+      appear; the apple-touch-icon is what iOS uses when they do, because iOS
+      still reads that link rather than the manifest's icon list.
+
+      Installing is not cosmetic here. A crew phone running the app from the
+      home screen is suspended far less aggressively than a Safari tab, which
+      is the only thing on iOS that keeps `watchPosition` and the screen wake
+      lock alive once the phone is pocketed — and a suspended page is a bus
+      that stops reporting with children aboard (`CA-09`).
+    -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Transport" />
+
+    <!--
       Applies the saved theme before the first paint. Without this, every
       dark-mode load flashes white for as long as React takes to boot, which on
       a phone on a weak connection is long enough to be unpleasant.

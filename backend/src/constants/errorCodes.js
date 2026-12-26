@@ -124,6 +124,13 @@ export const ERROR_CATEGORIES = Object.freeze({
   VALIDATION: 'VALIDATION',
   DATABASE: 'DATABASE',
   API: 'API',
+  /**
+   * A crash in the browser, reported by the frontend's error boundary rather
+   * than raised by a request. Separate from API because triage treats it
+   * differently: nothing on the server failed, the stack is minified, and the
+   * fix ships with the next bundle rather than the next deploy.
+   */
+  CLIENT: 'CLIENT',
   GPS: 'GPS',
   MAP: 'MAP',
   NOTIFICATION: 'NOTIFICATION',

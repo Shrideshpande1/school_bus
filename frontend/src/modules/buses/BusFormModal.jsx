@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -21,24 +21,33 @@ import { Alert, Button, Drawer, Input, Select } from '../../components/ui/index.
  * is a different vehicle, which is a new record rather than an edit. The server
  * omits it from the update schema for the same reason.
  */
-const schema = z
-  .object({
-    fleetNumber: z.string().trim().min(1, 'Required').max(20),
-    ownershipType: z.enum(['SCHOOL', 'CONTRACTOR']),
-    contractorId: z.string().optional(),
-    registrationNumber: z.string().trim().min(4, 'Required').max(20),
-    chassisNumber: z.string().trim().min(4, 'Required').max(40),
-    capacity: z.coerce.number().int().min(1, 'At least 1').max(120),
-    make: z.string().trim().max(60).optional(),
-    model: z.string().trim().max(60).optional(),
-    manufacturedYear: z.union([z.coerce.number().int().min(1980).max(2100), z.literal('')]).optional(),
-    defaultRouteId: z.string().optional(),
-    notes: z.string().max(2000).optional(),
-  })
-  .refine((d) => d.ownershipType !== 'CONTRACTOR' || Boolean(d.contractorId), {
-    message: 'Choose the contractor that operates this bus.',
-    path: ['contractorId'],
-  });
+const buildSchema = (isEdit) =>
+  z
+    .object({
+      fleetNumber: z.string().trim().min(1, 'Required').max(20),
+      ownershipType: z.enum(['SCHOOL', 'CONTRACTOR']),
+      contractorId: z.string().optional(),
+      registrationNumber: z.string().trim().min(4, 'Required').max(20),
+      /*
+       * Required when creating, absent when editing. The API never returns it
+       * (`select: false`) and `busUpdateSchema` omits it, so on edit there is
+       * nothing to prefill and nothing to resubmit. Requiring it here failed
+       * every edit against a field that is not on screen, which made the save
+       * do nothing and say nothing.
+       */
+      chassisNumber: isEdit ? z.string().optional() : z.string().trim().min(4, 'Required').max(40),
+      capacity: z.coerce.number().int().min(1, 'At least 1').max(120),
+      crewMode: z.enum(['DRIVER_AND_CARETAKER', 'DRIVER_ONLY']),
+      make: z.string().trim().max(60).optional(),
+      model: z.string().trim().max(60).optional(),
+      manufacturedYear: z.union([z.coerce.number().int().min(1980).max(2100), z.literal('')]).optional(),
+      defaultRouteId: z.string().optional(),
+      notes: z.string().max(2000).optional(),
+    })
+    .refine((d) => d.ownershipType !== 'CONTRACTOR' || Boolean(d.contractorId), {
+      message: 'Choose the contractor that operates this bus.',
+      path: ['contractorId'],
+    });
 
 export function BusFormModal({ bus, onClose, onSaved }) {
   const dispatch = useDispatch();
@@ -46,6 +55,8 @@ export function BusFormModal({ bus, onClose, onSaved }) {
 
   const [contractorOptions, setContractorOptions] = useState([]);
   const [routeOptions, setRouteOptions] = useState([]);
+
+  const schema = useMemo(() => buildSchema(isEdit), [isEdit]);
 
   const {
     register,
@@ -63,6 +74,7 @@ export function BusFormModal({ bus, onClose, onSaved }) {
       // Never returned by the API; shown blank on edit and not resubmitted.
       chassisNumber: bus?.chassisNumber ?? '',
       capacity: bus?.capacity ?? 40,
+      crewMode: bus?.crewMode ?? 'DRIVER_AND_CARETAKER',
       make: bus?.make ?? '',
       model: bus?.model ?? '',
       manufacturedYear: bus?.manufacturedYear ?? '',
@@ -209,6 +221,25 @@ export function BusFormModal({ bus, onClose, onSaved }) {
           <Input label="Make" error={errors.make?.message} {...register('make')} />
           <Input label="Model" error={errors.model?.message} {...register('model')} />
         </div>
+
+        {/*
+          Asked here, with the vehicle, rather than only in the crew drawer.
+          How many people crew a van is decided when the van is bought, not
+          each time the rota changes, and a bus created without the answer
+          defaults to two — the safe direction, because the wrong default
+          there withholds a permission rather than granting one.
+        */}
+        <Select
+          label="Crew on this vehicle"
+          required
+          hint="A driver-only vehicle has no caretaker, so its driver records attendance on it."
+          options={[
+            { value: 'DRIVER_AND_CARETAKER', label: 'Driver and caretaker' },
+            { value: 'DRIVER_ONLY', label: 'Driver only — minivan or small bus' },
+          ]}
+          error={errors.crewMode?.message}
+          {...register('crewMode')}
+        />
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Input

@@ -11,11 +11,17 @@
  * kept rather than deleted because it is part of that trip's history.
  */
 import { BusDevice } from '../models/BusDevice.js';
-import { Bus } from '../models/Bus.js';
-import { deviceRepo } from '../repositories/index.js';
+import { Trip } from '../models/Trip.js';
+import { busRepo, deviceRepo } from '../repositories/index.js';
 import { recordAudit } from './auditService.js';
-import { notFound, conflict } from '../errors/AppError.js';
-import { AUDIT_ACTION, DEVICE_STATUS } from '../constants/domain.js';
+import {
+  notFound,
+  conflict,
+  tripNotActive,
+  deviceRevoked,
+  noActiveAssignment,
+} from '../errors/AppError.js';
+import { AUDIT_ACTION, DEVICE_STATUS, isTripActive } from '../constants/domain.js';
 import { asEnum, asString, parseFilters } from '../utils/pagination.js';
 import { env } from '../config/env.js';
 
@@ -44,9 +50,14 @@ export function listDevices(ctx, query) {
  * and a previously revoked device coming back is worth recording.
  */
 export async function registerDevice(ctx, data, { req } = {}) {
-  const bus = await Bus.findOne({ _id: data.busId, schoolId: ctx.schoolId })
-    .select('fleetNumber publicId')
-    .lean();
+  /*
+   * Through the repository, not `Bus.findOne`: the repository applies the
+   * relationship scope as well as the tenant, so a contractor cannot register
+   * a device — and with it a GPS feed — against a rival's bus. It answers
+   * "not found" rather than "forbidden" for a bus in the same school that is
+   * not theirs, which is the right disclosure.
+   */
+  const bus = await busRepo.findById(ctx, data.busId, { select: 'fleetNumber publicId' });
 
   if (!bus) throw notFound('Bus');
 
@@ -94,6 +105,95 @@ export async function registerDevice(ctx, data, { req } = {}) {
     schoolId: ctx.schoolId,
     target: { type: 'BusDevice', id: device._id, publicId: device.publicId, label: device.label },
     context: { bus: bus.fleetNumber },
+  });
+
+  return device.toObject();
+}
+
+/**
+ * Enrol the phone a crew member is actually holding, for the trip they are
+ * actually running.
+ *
+ * `registerDevice` above is an administrator's tool: it binds any device to any
+ * bus and is gated on `device.register`, which neither `DRIVER` nor `CARETAKER`
+ * holds. That left the crew app unable to report a position at all — the device
+ * id it sends has to exist before `trackingService.authorizeFix` will accept a
+ * fix, and nobody could create one without an administrator doing it by hand
+ * for every phone in the fleet. In practice that meant no bus ever reported.
+ *
+ * So this is the narrow version of the same thing, and every narrowing matters:
+ * the bus is never taken from the request, it is read off the trip; the caller
+ * must be the driver or the caretaker recorded on that trip; and the trip must
+ * be one that is actually running. A crew member can therefore enrol a phone
+ * against the vehicle they are sitting in, during the journey they are making,
+ * and against nothing else. It is audited like any other registration.
+ */
+export async function enrolForTrip(ctx, { tripId, deviceId, ...data }, { req } = {}) {
+  const trip = await Trip.findOne({ _id: tripId, schoolId: ctx.schoolId })
+    .select('status busId driverId caretakerId publicId')
+    .lean();
+
+  if (!trip) throw notFound('Trip');
+
+  if (!isTripActive(trip.status)) throw tripNotActive(trip.status);
+
+  /*
+   * `staffId` is the driver/caretaker record, not the user — the same identity
+   * `authorizeFix` checks, so a device cannot be enrolled by anyone who would
+   * then be refused when they tried to use it.
+   */
+  const staffId = req?.user?.staffId ? String(req.user.staffId) : null;
+  const isCrew =
+    staffId && (String(trip.driverId) === staffId || String(trip.caretakerId) === staffId);
+
+  if (!isCrew) throw noActiveAssignment();
+
+  const existing = await BusDevice.findOne({ schoolId: ctx.schoolId, deviceId });
+
+  /*
+   * A revoked device does not re-enrol itself. Revocation is how a school
+   * stops a lost or stolen phone reporting, and a path that let the phone undo
+   * that by asking again would make the control worthless. It takes an
+   * administrator, through `registerDevice`.
+   */
+  if (existing?.status === DEVICE_STATUS.REVOKED) throw deviceRevoked();
+
+  if (existing) {
+    existing.busId = trip.busId;
+    existing.userId = req?.user?.id ?? existing.userId;
+    existing.label = data.label ?? existing.label;
+    existing.platform = data.platform ?? existing.platform;
+    existing.appVersion = data.appVersion ?? existing.appVersion;
+    existing.status = DEVICE_STATUS.ACTIVE;
+    await existing.save();
+
+    await recordAudit({
+      action: AUDIT_ACTION.DEVICE_REGISTERED,
+      req,
+      schoolId: ctx.schoolId,
+      target: { type: 'BusDevice', id: existing._id, publicId: existing.publicId, label: existing.label },
+      context: { trip: trip.publicId, selfEnrolled: true, rebound: String(existing.busId) !== String(trip.busId) },
+    });
+
+    return existing.toObject();
+  }
+
+  const device = await BusDevice.create({
+    ...data,
+    deviceId,
+    schoolId: ctx.schoolId,
+    busId: trip.busId,
+    userId: req?.user?.id,
+    deviceType: data.deviceType ?? 'PHONE',
+    registeredBy: req?.user?.id,
+  });
+
+  await recordAudit({
+    action: AUDIT_ACTION.DEVICE_REGISTERED,
+    req,
+    schoolId: ctx.schoolId,
+    target: { type: 'BusDevice', id: device._id, publicId: device.publicId, label: device.label },
+    context: { trip: trip.publicId, selfEnrolled: true },
   });
 
   return device.toObject();
@@ -164,6 +264,7 @@ export function offlineDevices(ctx, { minutes } = {}) {
     schoolId: ctx.schoolId,
     status: DEVICE_STATUS.ACTIVE,
     $or: [{ lastSeenAt: { $lt: cutoff } }, { lastSeenAt: null }],
+    ...(ctx.scope ? ctx.scope.filterFor('Device') : {}),
   })
     .populate('busId', 'fleetNumber publicId')
     .sort({ lastSeenAt: 1 })

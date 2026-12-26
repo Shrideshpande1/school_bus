@@ -157,7 +157,7 @@ export function FamilyTrackPage() {
             <div className="flex items-start gap-2">
               <MapPin className="mt-0.5 size-4 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
               <div>
-                <dt className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">Pickup stop</dt>
+                <dt className="text-xs text-gray-500 dark:text-gray-400">Pickup stop</dt>
                 <dd className="font-medium text-gray-900 dark:text-gray-100">
                   {assignment.pickupStopId?.name ?? 'Your assigned stop'}
                 </dd>
@@ -168,7 +168,7 @@ export function FamilyTrackPage() {
               <div className="flex items-start gap-2">
                 <BusIcon className="mt-0.5 size-4 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden="true" />
                 <div>
-                  <dt className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">Travelling at</dt>
+                  <dt className="text-xs text-gray-500 dark:text-gray-400">Travelling at</dt>
                   <dd className="font-medium text-gray-900 dark:text-gray-100">{Math.round(bus.speed)} km/h</dd>
                 </div>
               </div>

@@ -183,3 +183,289 @@ describe('the teacher lands somewhere that works', () => {
     expect(res.status).toBe(200);
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* Giving a teacher their classes                                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Until this endpoint existed only the seeder could write `Teacher.assignments`,
+ * so a teacher created through the UI was scoped to nothing and signed in to an
+ * empty screen with no way for an administrator to fix it.
+ *
+ * The ids come from the client, so each one is re-read inside the tenant before
+ * it is stored — this is the same boundary every other write crosses, and the
+ * thing being written is precisely what decides which children a person can see.
+ */
+describe('an administrator sets which classes a teacher holds', () => {
+  const assignmentsOf = async () =>
+    (await Teacher.findOne({ userId: fx.teacherA._id }).lean()).assignments;
+
+  it('replaces the whole set', async () => {
+    const record = await Teacher.findOne({ userId: fx.teacherA._id }).lean();
+
+    const res = await admin
+      .put(`/teachers/${record._id}/assignments`)
+      .send({ assignments: [{ classId: String(otherClass._id), isClassTeacher: true }] });
+
+    expect(res.status).toBe(200);
+
+    const stored = await assignmentsOf();
+    expect(stored).toHaveLength(1);
+    expect(String(stored[0].classId)).toBe(String(otherClass._id));
+  });
+
+  /* The point of the endpoint: what the teacher can then see changes with it. */
+  it('changes what that teacher can read', async () => {
+    const record = await Teacher.findOne({ userId: fx.teacherA._id }).lean();
+
+    const before = await teacher.get('/students');
+    expect(before.body.data.map((s) => s.firstName)).toEqual(['Anya']);
+
+    await admin
+      .put(`/teachers/${record._id}/assignments`)
+      .send({ assignments: [{ classId: String(otherClass._id) }] });
+
+    const after = await teacher.get('/students');
+    expect(after.body.data.map((s) => s.firstName)).toEqual(['Bruno']);
+  });
+
+  it('can clear them, leaving the teacher scoped to nothing', async () => {
+    const record = await Teacher.findOne({ userId: fx.teacherA._id }).lean();
+
+    const res = await admin.put(`/teachers/${record._id}/assignments`).send({ assignments: [] });
+
+    expect(res.status).toBe(200);
+    expect(await assignmentsOf()).toHaveLength(0);
+
+    // Scoped to nothing is not scoped to everything.
+    const students = await teacher.get('/students');
+    expect(students.body.data).toHaveLength(0);
+  });
+
+  it('refuses a class belonging to another school, and changes nothing', async () => {
+    const record = await Teacher.findOne({ userId: fx.teacherA._id }).lean();
+    const foreign = await SchoolClass.create({
+      schoolId: fx.schoolB._id,
+      name: 'Beta Grade 4',
+      level: 4,
+    });
+
+    const res = await admin
+      .put(`/teachers/${record._id}/assignments`)
+      .send({ assignments: [{ classId: String(foreign._id) }] });
+
+    expect(res.status).toBe(404);
+
+    const stored = await assignmentsOf();
+    expect(stored).toHaveLength(1);
+    expect(String(stored[0].classId)).toBe(String(ownClass._id));
+  });
+
+  it('refuses a section that belongs to a different class', async () => {
+    const record = await Teacher.findOne({ userId: fx.teacherA._id }).lean();
+    const withSections = await SchoolClass.create({
+      schoolId: fx.schoolA._id,
+      name: 'Grade 6',
+      level: 6,
+      sections: [{ name: 'A' }],
+    });
+
+    const res = await admin.put(`/teachers/${record._id}/assignments`).send({
+      // The section is real, the class it is sent with is not its own.
+      assignments: [{ classId: String(ownClass._id), sectionId: String(withSections.sections[0]._id) }],
+    });
+
+    expect(res.status).toBe(422);
+  });
+
+  it('refuses the same class and section twice', async () => {
+    const record = await Teacher.findOne({ userId: fx.teacherA._id }).lean();
+
+    const res = await admin.put(`/teachers/${record._id}/assignments`).send({
+      assignments: [{ classId: String(ownClass._id) }, { classId: String(ownClass._id) }],
+    });
+
+    expect(res.status).toBe(422);
+  });
+
+  it('is refused to a teacher, who may not widen their own scope', async () => {
+    const record = await Teacher.findOne({ userId: fx.teacherA._id }).lean();
+
+    const res = await teacher
+      .put(`/teachers/${record._id}/assignments`)
+      .send({ assignments: [{ classId: String(otherClass._id) }] });
+
+    expect(res.status).toBe(403);
+    expect(String((await assignmentsOf())[0].classId)).toBe(String(ownClass._id));
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The class teacher of a section.
+ *
+ * Stored at both ends — `SchoolClass.sections[].classTeacherId` and
+ * `Teacher.assignments[]` — and before this only the teacher's end was ever
+ * written. A seeded school had three class teachers and every section of it
+ * read "No class teacher", because the chart reads the section's end. That is
+ * B-06 again, so these tests check both ends on every write.
+ */
+describe('assigning the class teacher of a section', () => {
+  let sectioned;
+  let record;
+
+  const sectionOf = async (klass) =>
+    (await SchoolClass.findById(klass._id).lean()).sections[0];
+
+  const assignments = async (teacherId) =>
+    (await Teacher.findById(teacherId).lean()).assignments ?? [];
+
+  beforeEach(async () => {
+    sectioned = await SchoolClass.create({
+      schoolId: fx.schoolA._id,
+      name: 'Grade 6',
+      level: 6,
+      sections: [{ name: 'A' }, { name: 'B' }],
+    });
+    record = await Teacher.findOne({ userId: fx.teacherA._id }).lean();
+  });
+
+  it('writes the link at both ends', async () => {
+    const section = await sectionOf(sectioned);
+
+    const res = await admin
+      .put(`/classes/${sectioned._id}/class-teacher`)
+      .send({ sectionId: String(section._id), teacherId: String(record._id) });
+
+    expect(res.status).toBe(200);
+
+    // The section's end, which is what the organisation chart reads.
+    expect(String((await sectionOf(sectioned)).classTeacherId)).toBe(String(record._id));
+
+    // The teacher's end, which is what scopes what they can see.
+    const held = (await assignments(record._id)).find(
+      (a) => String(a.sectionId) === String(section._id),
+    );
+    expect(held).toMatchObject({ isClassTeacher: true });
+    expect(String(held.classId)).toBe(String(sectioned._id));
+  });
+
+  it('releases the previous holder rather than leaving two', async () => {
+    const section = await sectionOf(sectioned);
+    const other = await Teacher.create({
+      schoolId: fx.schoolA._id,
+      firstName: 'Second',
+      lastName: 'Teacher',
+    });
+
+    await admin
+      .put(`/classes/${sectioned._id}/class-teacher`)
+      .send({ sectionId: String(section._id), teacherId: String(record._id) });
+    await admin
+      .put(`/classes/${sectioned._id}/class-teacher`)
+      .send({ sectionId: String(section._id), teacherId: String(other._id) });
+
+    expect(String((await sectionOf(sectioned)).classTeacherId)).toBe(String(other._id));
+
+    // A section has one class teacher. Leaving the old one assigned would give
+    // two people the same job and leave the chart to pick whichever it read.
+    const stale = (await assignments(record._id)).filter(
+      (a) => String(a.sectionId) === String(section._id),
+    );
+    expect(stale).toEqual([]);
+  });
+
+  it('clears the post when nobody is named', async () => {
+    const section = await sectionOf(sectioned);
+
+    await admin
+      .put(`/classes/${sectioned._id}/class-teacher`)
+      .send({ sectionId: String(section._id), teacherId: String(record._id) });
+    const res = await admin
+      .put(`/classes/${sectioned._id}/class-teacher`)
+      .send({ sectionId: String(section._id), teacherId: null });
+
+    expect(res.status).toBe(200);
+    expect((await sectionOf(sectioned)).classTeacherId).toBeNull();
+    expect(await assignments(record._id)).not.toContainEqual(
+      expect.objectContaining({ sectionId: section._id }),
+    );
+  });
+
+  it('does not disturb the other section', async () => {
+    const [a, b] = (await SchoolClass.findById(sectioned._id).lean()).sections;
+
+    await admin
+      .put(`/classes/${sectioned._id}/class-teacher`)
+      .send({ sectionId: String(a._id), teacherId: String(record._id) });
+
+    const after = (await SchoolClass.findById(sectioned._id).lean()).sections;
+    expect(after.find((s) => String(s._id) === String(b._id)).classTeacherId).toBeNull();
+  });
+
+  it('refuses a section that belongs to another class', async () => {
+    const section = await sectionOf(sectioned);
+
+    const res = await admin
+      .put(`/classes/${ownClass._id}/class-teacher`)
+      .send({ sectionId: String(section._id), teacherId: String(record._id) });
+
+    expect(res.status).toBe(422);
+  });
+
+  it('never reaches another school', async () => {
+    const theirs = await SchoolClass.create({
+      schoolId: fx.schoolB._id,
+      name: 'Grade 9',
+      level: 9,
+      sections: [{ name: 'A' }],
+    });
+    const section = (await SchoolClass.findById(theirs._id).lean()).sections[0];
+
+    const res = await admin
+      .put(`/classes/${theirs._id}/class-teacher`)
+      .send({ sectionId: String(section._id), teacherId: String(record._id) });
+
+    // Not found rather than forbidden: a 403 would confirm the class exists.
+    expect(res.status).toBe(404);
+  });
+
+  it('is refused to a teacher, who may not appoint themselves', async () => {
+    const section = await sectionOf(sectioned);
+
+    const res = await teacher
+      .put(`/classes/${sectioned._id}/class-teacher`)
+      .send({ sectionId: String(section._id), teacherId: String(record._id) });
+
+    expect(res.status).toBe(403);
+    expect((await sectionOf(sectioned)).classTeacherId).toBeNull();
+  });
+
+  it('keeps the section in step when the teacher screen writes the other end', async () => {
+    const section = await sectionOf(sectioned);
+
+    // The same link, written from the teacher's directory instead.
+    await admin.put(`/teachers/${record._id}/assignments`).send({
+      assignments: [
+        { classId: String(sectioned._id), sectionId: String(section._id), isClassTeacher: true },
+      ],
+    });
+
+    expect(String((await sectionOf(sectioned)).classTeacherId)).toBe(String(record._id));
+  });
+
+  it('releases the section when the teacher screen takes the class away', async () => {
+    const section = await sectionOf(sectioned);
+
+    await admin.put(`/teachers/${record._id}/assignments`).send({
+      assignments: [
+        { classId: String(sectioned._id), sectionId: String(section._id), isClassTeacher: true },
+      ],
+    });
+    await admin.put(`/teachers/${record._id}/assignments`).send({ assignments: [] });
+
+    expect((await sectionOf(sectioned)).classTeacherId).toBeNull();
+  });
+});

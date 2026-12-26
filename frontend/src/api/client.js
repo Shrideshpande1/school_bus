@@ -105,6 +105,21 @@ export const refreshClient = axios.create({
 api.interceptors.request.use((config) => {
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
   if (activeSchoolId) config.headers['x-school-id'] = activeSchoolId;
+
+  /*
+   * Drop params that carry no value.
+   *
+   * A cleared filter is an empty string in the control's state, and axios
+   * serialises that as `?status=` — which the server's zod enum refuses with a
+   * 422. So clearing a filter would break the list rather than widen it. One
+   * place to strip them, rather than every page remembering to.
+   */
+  if (config.params) {
+    for (const [key, value] of Object.entries(config.params)) {
+      if (value === '' || value === null || value === undefined) delete config.params[key];
+    }
+  }
+
   return config;
 });
 

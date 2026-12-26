@@ -33,6 +33,8 @@ const SAMPLES = [
   { role: 'CONTRACTOR_ADMIN', email: 'admin@abctransport.test' },
   { role: 'CONTRACTOR_ADMIN', email: 'admin@sharadatransport.test' },
   { role: 'DRIVER', email: 'rahul.patil@xyzschool.test' },
+  // The solo driver on VAN-009: the same role, with the manifest.
+  { role: 'DRIVER', email: 'vikram.salunkhe@xyzschool.test' },
   { role: 'CARETAKER', email: 'sneha.jadhav@xyzschool.test' },
   { role: 'TEACHER', email: 'sharma@xyzschool.test' },
   { role: 'PARENT', email: 'deshpande@example.test' },

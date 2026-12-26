@@ -159,4 +159,24 @@ export const optionalAuthenticate = (req, res, next) => {
   return authenticate(req, res, () => next());
 };
 
+/**
+ * The same principal, for an authentication path that is not a bearer token.
+ *
+ * Exported so the signed download link (`PL-27`) builds *this* principal
+ * rather than a looser one of its own. A second notion of "who is signed in"
+ * is a second place for a permission check to be subtly weaker, and the one
+ * it would be weaker for is a link to a child's document.
+ *
+ * It refuses an account that is not usable, for the same reasons `authenticate`
+ * does — a link issued on Monday must stop working when the account is
+ * suspended on Tuesday.
+ */
+export function principalFromUser(user) {
+  if (!user) return null;
+  if (user.status !== USER_STATUS.ACTIVE && user.status !== USER_STATUS.PENDING_INVITE) return null;
+  if (user.isLocked) return null;
+
+  return toPrincipal(user, {});
+}
+
 export default authenticate;

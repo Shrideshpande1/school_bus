@@ -171,6 +171,57 @@ export function redact(value, depth = 0) {
 /** Redacted copy of a request body/query/params, safe to persist in errorLogs. */
 export const safePayload = (payload) => (payload ? redact(payload) : undefined);
 
+/* -------------------------------------------------------------------------- */
+/* Free text                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * `redact()` is deny-by-key-name, which only works when there *is* a key.
+ *
+ * A browser crash report has none: it is a message, a stack and a component
+ * stack, written by whatever threw. Those are the strings most likely to carry
+ * a credential by accident — a fetch wrapper that puts the failing URL in the
+ * message carries its query string with it, and `?token=…` is exactly how a
+ * signed download link is built in this product (`PL-27`). A key-name rule
+ * never sees it, so free text needs a value-shaped rule of its own.
+ *
+ * Deliberately a small list of shapes that are unambiguous on sight. Guessing
+ * more aggressively — "anything long and random" — would blank out the stack
+ * frames and bundle hashes that make a report worth keeping.
+ */
+const SECRET_SHAPES = [
+  // `?token=…`, `&password=…`, `#id_token=…` in a URL the client echoed.
+  [/\b((?:access_?|refresh_?|id_?|session_?|api_?)?(?:token|key|secret|password|passwd|otp|credential|signature|sig)\s*[=:]\s*)[^\s&#"'`,;)]+/gi, `$1${REDACTED}`],
+  // A JWT, wherever it appears. Three base64url segments is not a coincidence.
+  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, REDACTED],
+  // `Authorization: Bearer …` copied verbatim out of a failed request.
+  [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${REDACTED}`],
+];
+
+/** Control characters, which belong in no log line and corrupt a terminal. */
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+/**
+ * Make an untrusted free-text string safe to store and bounded in size.
+ *
+ * Used for anything a browser sends us about its own crash. Returns `undefined`
+ * for a value that is not a non-empty string, so a caller can spread the result
+ * into a document without writing `null`s into the collection.
+ *
+ * @param {*} value
+ * @param {number} max characters to keep
+ */
+export function scrubText(value, max = MAX_STRING) {
+  if (typeof value !== 'string') return undefined;
+
+  let out = value.replace(CONTROL_CHARS, ' ');
+  for (const [pattern, replacement] of SECRET_SHAPES) out = out.replace(pattern, replacement);
+
+  out = out.trim();
+  if (!out) return undefined;
+  return out.length > max ? `${out.slice(0, max)}…[truncated]` : out;
+}
+
 /**
  * Pino `redact.paths`. Pino redacts by path rather than by key name, so the
  * common carriers of credentials are listed explicitly; `redact()` above handles

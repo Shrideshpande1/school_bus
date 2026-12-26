@@ -17,6 +17,7 @@ import { useRecord } from '../../hooks/useResource.js';
 import { usePermission } from '../../hooks/useAuth.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
 import { CreateTripsDrawer } from './CreateTripsDrawer.jsx';
+import { TripMessages } from './TripMessages.jsx';
 import {
   Alert,
   Badge,
@@ -29,6 +30,8 @@ import {
   ErrorState,
   LoadingState,
   Input,
+  ListCard,
+  ListToolbar,
   PageHeader,
   Select,
   StatCard,
@@ -66,60 +69,51 @@ export function TripsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Trips"
-        description="Every run, with who travelled and how it ended"
-        action={
-          can(P.TRIP_CREATE) && (
-            <Button icon={Plus} onClick={() => setCreating(true)}>
-              Create trips
-            </Button>
-          )
-        }
-      />
-
-      {/* Filters use the same notched fields as every form, rather than a
-          bare input with a label beside it. */}
-      <div className="flex flex-wrap items-start gap-3">
-        <Input
-          type="date"
-          label="Service date"
-          value={serviceDate}
-          onChange={(e) => setServiceDate(e.target.value)}
-          wrapperClassName="w-44"
-        />
-
-        <Select
-          label="Status"
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          placeholder="Any status"
-          options={[
-            { value: 'SCHEDULED', label: 'Scheduled' },
-            { value: 'IN_TRANSIT', label: 'On route' },
-            { value: 'COMPLETED', label: 'Completed' },
-            { value: 'EMERGENCY', label: 'Emergency' },
-            { value: 'BREAKDOWN', label: 'Breakdown' },
+      {/*
+        Not a `DataTable` — a trip row is a summary with its own controls, not a
+        grid of fields — but the same box, so it reads as the other lists do.
+      */}
+      <ListCard>
+        <ListToolbar
+          filters={[
+            {
+              key: 'serviceDate',
+              label: 'Service date',
+              type: 'date',
+              value: serviceDate,
+              defaultValue: serviceDate,
+              onChange: setServiceDate,
+            },
+            {
+              key: 'status',
+              label: 'Status',
+              value: status,
+              onChange: setStatus,
+              options: [
+                { value: '', label: 'Any status' },
+                { value: 'SCHEDULED', label: 'Scheduled' },
+                { value: 'IN_TRANSIT', label: 'On route' },
+                { value: 'COMPLETED', label: 'Completed' },
+                { value: 'EMERGENCY', label: 'Emergency' },
+                { value: 'BREAKDOWN', label: 'Breakdown' },
+              ],
+            },
           ]}
-          wrapperClassName="w-44"
+          actions={
+            can(P.TRIP_CREATE) && (
+              <Button size="sm" icon={Plus} onClick={() => setCreating(true)}>
+                Create trips
+              </Button>
+            )
+          }
+          onRefresh={reload}
+          refreshing={loading}
         />
 
-        <Button
-          variant="secondary"
-          icon={RefreshCw}
-          onClick={reload}
-          className="mt-1"
-          aria-label="Refresh trips"
-        >
-          Refresh
-        </Button>
-      </div>
+        {loading && <LoadingState label="Loading trips…" />}
+        {error && <ErrorState error={error} onRetry={reload} />}
 
-      {loading && <LoadingState label="Loading trips…" />}
-      {error && <ErrorState error={error} onRetry={reload} />}
-
-      {!loading && !error && (trips?.length ?? 0) === 0 && (
-        <Card>
+        {!loading && !error && (trips?.length ?? 0) === 0 && (
           <EmptyState
             title="No trips on this date"
             description="Trips are created for each bus and run, usually one in the morning and one in the afternoon."
@@ -131,8 +125,7 @@ export function TripsPage() {
               )
             }
           />
-        </Card>
-      )}
+        )}
 
       {creating && (
         <CreateTripsDrawer
@@ -147,10 +140,8 @@ export function TripsPage() {
         />
       )}
 
-      {!loading && !error && trips?.length > 0 && (
-        <Card>
-          <CardBody className="p-0">
-            <ul className="divide-y divide-gray-100 dark:divide-gray-700">
+        {!loading && !error && trips?.length > 0 && (
+          <ul className="divide-y divide-gray-100 dark:divide-gray-700">
               {trips.map((trip) => (
                 <li key={trip._id}>
                   <button
@@ -185,11 +176,10 @@ export function TripsPage() {
                     </div>
                   </button>
                 </li>
-              ))}
-            </ul>
-          </CardBody>
-        </Card>
-      )}
+            ))}
+          </ul>
+        )}
+      </ListCard>
     </div>
   );
 }
@@ -241,6 +231,13 @@ function TripDetail({ tripId, onBack }) {
         </Alert>
       )}
 
+      {/*
+        `CA-08`. Beside the reconciliation rather than on a screen of its own:
+        this is where somebody looks when a parent rings about Tuesday, and
+        "we did tell you, at 07:52" is half the answer.
+      */}
+      <TripMessages tripId={tripId} />
+
       {reconciliation?.completedCleanly === true && (
         <Alert variant="success" title="Everyone was accounted for">
           {reconciliation.offboarded} dropped off, {reconciliation.absent} absent, of{' '}
@@ -263,9 +260,17 @@ function TripDetail({ tripId, onBack }) {
               <DescriptionItem label="Driver">
                 {trip.driverId && `${trip.driverId.firstName} ${trip.driverId.lastName ?? ''}`.trim()}
               </DescriptionItem>
+              {/*
+                An empty "Caretaker" on a one-person van reads as a gap in the
+                roster. It is not one: this run was crewed by the driver alone
+                and the manifest was his, which is what the trip's frozen
+                `crewMode` says and what this line says back.
+              */}
               <DescriptionItem label="Caretaker">
-                {trip.caretakerId &&
-                  `${trip.caretakerId.firstName} ${trip.caretakerId.lastName ?? ''}`.trim()}
+                {trip.crewMode === 'DRIVER_ONLY'
+                  ? 'None — driver-only vehicle'
+                  : trip.caretakerId &&
+                    `${trip.caretakerId.firstName} ${trip.caretakerId.lastName ?? ''}`.trim()}
               </DescriptionItem>
               <DescriptionItem label="Started">
                 {trip.startedAt && format(new Date(trip.startedAt), 'HH:mm')}
@@ -305,7 +310,14 @@ function TripDetail({ tripId, onBack }) {
         </Card>
 
         <Card>
-          <CardHeader title="Students" description="As recorded by the caretaker." />
+          <CardHeader
+            title="Students"
+            description={
+              trip.crewMode === 'DRIVER_ONLY'
+                ? 'As recorded by the driver.'
+                : 'As recorded by the caretaker.'
+            }
+          />
           <CardBody className="max-h-96 overflow-y-auto p-0">
             <ul className="divide-y divide-gray-100 dark:divide-gray-700">
               {trip.manifest.map((row) => (

@@ -33,7 +33,9 @@ import {
   deviceRevokeSchema,
   deviceListQuery,
 } from '../../validators/fleetValidators.js';
+import { z } from 'zod';
 import { paginationQuery } from '../../middleware/validate.js';
+import { asBoolean } from '../../utils/pagination.js';
 
 const router = Router();
 
@@ -53,12 +55,14 @@ const contractorService = createCrudService({
   auditFields: ['name', 'contactPerson', 'phone', 'email', 'contractEndsOn', 'isActive'],
 });
 
-const contractors = createCrudController(contractorService);
+const contractors = createCrudController(contractorService, {
+  filterSpec: { isActive: asBoolean },
+});
 
 router.get(
   '/contractors',
   authorize(P.CONTRACTOR_VIEW),
-  validate({ query: paginationQuery }),
+  validate({ query: paginationQuery.extend({ isActive: z.enum(['true', 'false']).optional() }) }),
   contractors.list,
 );
 router.get('/contractors/:id', authorize(P.CONTRACTOR_VIEW), validate({ params: idParam }), contractors.get);

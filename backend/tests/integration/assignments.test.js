@@ -294,6 +294,48 @@ describe('the manifest', () => {
 
     expect(await studentsOnBus(ctx, world.busA._id)).toHaveLength(0);
   });
+
+  /*
+   * A day's manifest matches assignments by overlap, so a child corrected
+   * twice in one morning matches every record from that morning. Returned
+   * unfiltered those became several manifest rows for one child, and
+   * `{tripId, studentId}` is unique — so the trip could not be created at all,
+   * and the office was told only "E11000 duplicate key".
+   */
+  it('lists a child once even after being reassigned twice the same day', async () => {
+    const studentId = world.students[0]._id;
+
+    const first = await assignStudent(ctx, baseAssignment({ studentId }));
+    await endAssignment(ctx, first.assignment._id, { reason: 'Wrong stop' });
+
+    const second = await assignStudent(ctx, baseAssignment({ studentId }));
+    await endAssignment(ctx, second.assignment._id, { reason: 'Wrong stop again' });
+
+    await assignStudent(ctx, baseAssignment({ studentId }));
+
+    const manifest = await studentsOnBus(ctx, world.busA._id, { onDay: new Date() });
+
+    expect(manifest).toHaveLength(1);
+    expect(String(manifest[0].studentId._id)).toBe(String(studentId));
+  });
+
+  /* The row kept is the one that governs today, not whichever sorted first. */
+  it('keeps the latest assignment when a child has several on one day', async () => {
+    const studentId = world.students[0]._id;
+
+    const first = await assignStudent(
+      ctx,
+      baseAssignment({ studentId, pickupStopId: world.stops[0]._id }),
+    );
+    await endAssignment(ctx, first.assignment._id, { reason: 'Moved house' });
+
+    await assignStudent(ctx, baseAssignment({ studentId, pickupStopId: world.stops[1]._id }));
+
+    const manifest = await studentsOnBus(ctx, world.busA._id, { onDay: new Date() });
+
+    expect(manifest).toHaveLength(1);
+    expect(manifest[0].pickupStopId.name).toBe('Barshi Road');
+  });
 });
 
 /** docs/WORKFLOWS.md §3 — breakdown and replacement bus. */

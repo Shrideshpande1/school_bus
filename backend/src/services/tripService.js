@@ -22,7 +22,9 @@ import { Route } from '../models/Route.js';
 import { School } from '../models/School.js';
 import { RouteStop } from '../models/RouteStop.js';
 import { studentsOnBus } from './transportAssignmentService.js';
+import { isTransportHoliday } from './calendarService.js';
 import { recordAudit } from './auditService.js';
+import { mayWorkManifest } from './crewAuthority.js';
 import { AppError, notFound, conflict, invalidTripTransition, reconciliationIncomplete } from '../errors/AppError.js';
 import { ERROR_CODES } from '../constants/errorCodes.js';
 import {
@@ -31,11 +33,13 @@ import {
   MANIFEST_STATUS,
   BUS_STATUS,
   CHECKLIST_ITEMS,
+  CREW_MODE,
   AUDIT_ACTION,
   canTransition,
 } from '../constants/domain.js';
 import { supportsTransactions } from '../config/db.js';
 import { toPoint } from '../utils/geo.js';
+import { wallClockToUtc } from '../utils/clock.js';
 
 /** Calendar day at UTC midnight, so a day's trips group regardless of timezone. */
 export const toServiceDate = (value = new Date()) => {
@@ -74,6 +78,11 @@ export function listTrips(ctx, { serviceDate, status, busId, tripType, limit = 5
   if (busId) filter.busId = busId;
   if (tripType) filter.tripType = tripType;
 
+  // Last, so a contractor's own `busId=` parameter narrows within their fleet
+  // rather than reaching outside it. Trips have no repository to do this for
+  // us; the policy still comes from `scopeService` (`PL-28`).
+  if (ctx.scope) Object.assign(filter, ctx.scope.filterFor('Trip'));
+
   return Trip.find(filter)
     .populate('busId', 'fleetNumber registrationNumber publicId capacity')
     .populate('routeId', 'name code publicId')
@@ -89,6 +98,18 @@ export async function getTrip(ctx, tripId, { withManifest = true } = {}) {
     ? { _id: tripId, schoolId: ctx.schoolId }
     : { publicId: tripId, schoolId: ctx.schoolId };
 
+  if (ctx.scope) Object.assign(filter, ctx.scope.filterFor('Trip'));
+
+  /*
+   * A contractor runs the vehicle; they are not entitled to the children on
+   * it. They hold no student permission at all, and this read was the one way
+   * round that — thirty named children per trip, handed to a haulage company.
+   *
+   * Not expressible as a permission check: the school administrator who *is*
+   * entitled to the manifest reads it under `trip.view` too, and does not hold
+   * `manifest.view` either. The contractor relationship is the distinction, so
+   * it is the one tested.
+   */
   const trip = await Trip.findOne(filter)
     .populate('busId', 'fleetNumber registrationNumber publicId capacity')
     .populate('routeId', 'name code publicId corridorMeters')
@@ -98,14 +119,48 @@ export async function getTrip(ctx, tripId, { withManifest = true } = {}) {
 
   if (!trip) throw notFound('Trip');
 
+  /*
+   * ...but the crew on the bus are not "the contractor".
+   *
+   * A caretaker's whole job is marking children on and off, and in this
+   * product a crew member employed by a contractor carries that contractor's
+   * id — so the isolation rule above, applied by relationship alone, emptied
+   * the manifest for exactly the person holding the list. The rule is about
+   * the firm, not about everyone who works for it, so it is narrowed here to
+   * callers who are not the driver or caretaker of this trip.
+   */
+  const staffId = ctx.actor?.staffId ? String(ctx.actor.staffId) : null;
+  const isCrewOnThisTrip =
+    Boolean(staffId) &&
+    (String(trip.driverId?._id ?? trip.driverId) === staffId ||
+      String(trip.caretakerId?._id ?? trip.caretakerId) === staffId);
+
+  const manifestAllowed = withManifest && (!ctx.scope?.contractorId || isCrewOnThisTrip);
+
   const [stops, manifest] = await Promise.all([
     RouteStop.find({ schoolId: ctx.schoolId, routeId: trip.routeId?._id ?? trip.routeId })
       .sort({ sequence: 1 })
       .lean(),
-    withManifest ? TripStudent.find({ tripId: trip._id }).sort({ studentName: 1 }).lean() : [],
+    manifestAllowed ? TripStudent.find({ tripId: trip._id }).sort({ studentName: 1 }).lean() : [],
   ]);
 
-  return { ...trip, stops, manifest, counts: countManifest(manifest) };
+  /*
+   * Whether this caller may *work* the manifest, as opposed to read it.
+   *
+   * Sent with the trip because the crew app cannot work it out: the answer
+   * depends on the trip's frozen `crewMode` and on who the caller is, and a
+   * permission alone no longer settles it now that a driver holds the manifest
+   * permissions for one-person vehicles. Without this the driver of a two-crew
+   * bus would be shown buttons the server then refuses, which on a moving bus
+   * is worse than showing nothing.
+   */
+  return {
+    ...trip,
+    stops,
+    manifest,
+    counts: countManifest(manifest),
+    canManageManifest: manifestAllowed && mayWorkManifest(ctx, trip),
+  };
 }
 
 const countManifest = (manifest) => ({
@@ -163,7 +218,7 @@ export async function crewTripsToday(ctx, { driverId, caretakerId } = {}) {
  * then stored. Reading it live would mean a reassignment made at lunchtime
  * silently rewrote this morning's expected list.
  */
-export async function createTrip(ctx, params, { req } = {}) {
+export async function createTrip(ctx, params, { req, allowOnHoliday = false } = {}) {
   const { busId, routeId, tripType, serviceDate = new Date(), driverId, caretakerId } = params;
 
   if (!Object.values(TRIP_TYPE).includes(tripType)) {
@@ -173,6 +228,27 @@ export async function createTrip(ctx, params, { req } = {}) {
   const day = toServiceDate(serviceDate);
 
   /*
+   * Not on a declared holiday (`SC-27`).
+   *
+   * Before the calendar existed this had no way of knowing, so a holiday
+   * still produced a full morning of trips, a manifest per bus, and a
+   * reconciliation alert for every child who did not board a bus that never
+   * ran. `allowOnHoliday` is the deliberate override for the day a school
+   * runs an exam shuttle on a closed day — refusing outright would make the
+   * calendar a trap rather than a help.
+   */
+  if (!allowOnHoliday) {
+    const { holiday, name } = await isTransportHoliday(ctx.schoolId, day);
+    if (holiday) {
+      throw conflict(
+        `${name} is a declared holiday and the buses are not running. Create it anyway if this is an exception.`,
+        ERROR_CODES.CONFLICT,
+        { holiday: name, serviceDate: day },
+      );
+    }
+  }
+
+  /*
    * Claimed before the transaction opens, deliberately. The sequence comes from
    * an atomic counter, and a duplicate key *inside* a transaction aborts it and
    * poisons the session — retrying there is not possible.
@@ -180,9 +256,17 @@ export async function createTrip(ctx, params, { req } = {}) {
   const publicId = await Trip.nextPublicId(ctx.schoolId, day);
 
   return inTransaction(async (session) => {
-    const [bus, route] = await Promise.all([
-      Bus.findOne({ _id: busId, schoolId: ctx.schoolId }).select('fleetNumber status capacity').session(session).lean(),
-      Route.findOne({ _id: routeId, schoolId: ctx.schoolId }).select('name').session(session).lean(),
+    const [bus, route, school] = await Promise.all([
+      Bus.findOne({ _id: busId, schoolId: ctx.schoolId })
+        .select('fleetNumber status capacity crewMode defaultDriverId')
+        .session(session)
+        .lean(),
+      Route.findOne({ _id: routeId, schoolId: ctx.schoolId })
+        .select('name morningStartTime afternoonStartTime')
+        .session(session)
+        .lean(),
+      // Only for the timezone: "07:30" is a time in the school's own place.
+      School.findById(ctx.schoolId).select('timezone').session(session).lean(),
     ]);
 
     if (!bus) throw notFound('Bus');
@@ -190,6 +274,36 @@ export async function createTrip(ctx, params, { req } = {}) {
 
     if (bus.status === BUS_STATUS.RETIRED || bus.status === BUS_STATUS.BREAKDOWN) {
       throw conflict(`${bus.fleetNumber} is not available for service (${bus.status}).`);
+    }
+
+    const crewMode = bus.crewMode ?? CREW_MODE.DRIVER_AND_CARETAKER;
+    const driverOnly = crewMode === CREW_MODE.DRIVER_ONLY;
+
+    /*
+     * Refused rather than quietly dropped. Naming a caretaker on a one-person
+     * van is a disagreement between two people's understanding of the fleet —
+     * the office that built the rota and the office that set the vehicle up —
+     * and silently ignoring one of them would leave a caretaker believing they
+     * were rostered onto a bus that will never show them a manifest.
+     */
+    if (driverOnly && caretakerId) {
+      throw conflict(
+        `${bus.fleetNumber} runs with a driver only. Change the bus's crew mode before assigning a caretaker.`,
+      );
+    }
+
+    /*
+     * A one-person van with no driver has nobody at all who can record
+     * attendance, which is the failure this whole mode exists to end. Caught
+     * here, where it is still a form the office can correct, rather than at
+     * half past six in the morning on a kerb.
+     */
+    const tripDriverId = driverId ?? (driverOnly ? bus.defaultDriverId ?? null : null);
+
+    if (driverOnly && !tripDriverId) {
+      throw conflict(
+        `${bus.fleetNumber} runs with a driver only, so the trip needs a driver — nobody else can record attendance on it.`,
+      );
     }
 
     const existing = await Trip.findOne({
@@ -216,10 +330,30 @@ export async function createTrip(ctx, params, { req } = {}) {
           publicId,
           busId,
           routeId,
-          driverId: driverId ?? null,
+          driverId: tripDriverId,
           caretakerId: caretakerId ?? null,
+          /*
+           * Frozen with the capacity and the timetable below, and for a
+           * stronger reason than either: this is the record of who was
+           * permitted to mark a child aboard. See `models/Trip.js`.
+           */
+          crewMode,
           tripType,
           serviceDate: day,
+          /*
+           * The two measurements this trip will later be judged against,
+           * frozen now.
+           *
+           * Both are read from records that an administrator may edit at any
+           * time — the bus's seating and the route's timetable — and both are
+           * the denominator of a report about *this* morning. Left as
+           * references, a seat count corrected in June would restate January's
+           * utilisation and a timetable moved by a quarter of an hour would
+           * invent a quarter of an hour of delay on every past run. See the
+           * field comments on `models/Trip.js`.
+           */
+          busCapacity: bus.capacity ?? null,
+          scheduledDepartureAt: scheduledDeparture(route, tripType, day, school?.timezone),
           status: TRIP_STATUS.SCHEDULED,
           timeline: [
             { type: 'TRIP_CREATED', message: `Trip created for ${bus.fleetNumber}`, actorId: req?.user?.id },
@@ -236,12 +370,35 @@ export async function createTrip(ctx, params, { req } = {}) {
       req,
       schoolId: ctx.schoolId,
       target: { type: 'Trip', id: trip._id, publicId: trip.publicId, label: `${bus.fleetNumber} ${tripType}` },
-      context: { route: route.name, expectedStudents: manifest.length },
+      /*
+       * `onHoliday` only when the override was taken. A trip run on a day the
+       * school declared shut is the one creation worth being able to find
+       * again, and an absent key reads better than a false one on every
+       * ordinary trip.
+       */
+      context: {
+        route: route.name,
+        expectedStudents: manifest.length,
+        ...(allowOnHoliday ? { onHoliday: true } : {}),
+      },
       session,
     });
 
     return { trip: trip.toObject(), manifestSize: manifest.length };
   });
+}
+
+/**
+ * The planned departure for this trip, as an instant.
+ *
+ * A route publishes two times, one per direction, as "HH:mm" in the school's
+ * timezone. Which of them applies is decided by the trip type and nothing
+ * else; a route with no time for this direction returns null, and the trip
+ * simply has no schedule to be measured against.
+ */
+function scheduledDeparture(route, tripType, serviceDate, timezone) {
+  const hhmm = tripType === TRIP_TYPE.MORNING ? route?.morningStartTime : route?.afternoonStartTime;
+  return wallClockToUtc(serviceDate, hhmm, timezone ?? undefined);
 }
 
 /** Snapshot the children expected on this trip. */
@@ -253,6 +410,16 @@ async function buildManifest(ctx, trip, { tripType, serviceDate, session }) {
   const rows = assignments.map((a) => ({
     schoolId: ctx.schoolId,
     tripId: trip._id,
+    /*
+     * The day, carried on the row rather than left on the trip.
+     *
+     * An attendance report asks "how many children travelled each day", and
+     * this is the field that lets it answer without collecting a month of trip
+     * ids first. It is written here because here is where a manifest row is
+     * born — there is no other producer, so there is no second place for it to
+     * be forgotten.
+     */
+    serviceDate,
     studentId: a.studentId?._id ?? a.studentId,
     assignmentId: a._id,
     pickupStopId: a.pickupStopId?._id ?? a.pickupStopId,
@@ -368,12 +535,38 @@ export async function startTrip(ctx, tripId, { location, req } = {}) {
   trip.startedBy = req?.user?.id;
   if (location) trip.startLocation = toPoint(location.lat, location.lng);
 
+  /*
+   * Punctuality is decided here, once, and never recomputed.
+   *
+   * `delayMinutes` has been declared on the schema since M1 and nothing has
+   * ever written to it, so every punctuality figure this product could have
+   * shown would have been a column of zeros. The number is the difference
+   * between when the bus actually pulled out and when the timetable said it
+   * would — both of which are known at exactly this moment and at no later
+   * one, which is why it is computed on the transition rather than derived on
+   * read. A derived figure would quietly change whenever somebody edited the
+   * route, which is the bug the frozen `scheduledDepartureAt` exists to stop.
+   *
+   * It stays null when the route published no time for this direction. A trip
+   * with no timetable is not a punctual trip; it is an unmeasured one, and the
+   * reports exclude it rather than counting it as a success.
+   */
+  if (trip.scheduledDepartureAt) {
+    trip.delayMinutes = Math.round(
+      (trip.startedAt.getTime() - trip.scheduledDepartureAt.getTime()) / 60_000,
+    );
+  }
+
   trip.addTimeline({
     type: 'TRIP_STARTED',
     message: 'Trip started',
     actorId: req?.user?.id,
     actorName: req?.user?.fullName,
     location: trip.startLocation,
+    // Kept on the entry too: the timeline is what an operations team reads
+    // after the fact, and "started" without "eleven minutes late" is half the
+    // sentence.
+    detail: trip.delayMinutes === null ? undefined : { delayMinutes: trip.delayMinutes },
   });
 
   await trip.save();

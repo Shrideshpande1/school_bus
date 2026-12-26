@@ -10,6 +10,7 @@
  * gets that cross-tenant access audited like anywhere else.
  */
 import { Router } from 'express';
+import { platformBillingRoutes } from './billing.routes.js';
 import { z } from 'zod';
 import { authenticate } from '../../middleware/authenticate.js';
 import { resolveTenant, requirePlatformScope } from '../../middleware/resolveTenant.js';
@@ -17,13 +18,75 @@ import { authorize } from '../../middleware/authorize.js';
 import { validate, objectId, paginationQuery } from '../../middleware/validate.js';
 import { writeLimiter } from '../../middleware/rateLimit.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
-import { SCHOOL_STATUS, SECURITY_EVENT, AUDIT_ACTION } from '../../constants/domain.js';
+import {
+  SCHOOL_STATUS,
+  SECURITY_EVENT,
+  AUDIT_ACTION,
+  SUBSCRIPTION_TERM,
+  ANNOUNCEMENT_KIND,
+  BROADCAST_STATUS,
+  NOTIFICATION_PRIORITY,
+} from '../../constants/domain.js';
 import { ERROR_SEVERITY, ERROR_CATEGORIES } from '../../constants/errorCodes.js';
+import { contextFrom } from '../../controllers/crudController.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { ok, created, page } from '../../utils/response.js';
 import * as platform from '../../services/platformService.js';
+import * as broadcasts from '../../services/broadcastService.js';
+import * as analyticsService from '../../services/platformAnalyticsService.js';
+import { recordClientError } from '../../services/errorLogService.js';
 
 const router = Router();
+
+/*
+ * Billing (`M11`). Its own file, mounted here so it inherits `/platform`'s
+ * position above the tenant-scoped routers — the catalogue and the
+ * subscription list are meaningful without a school, which is the whole
+ * reason this plane is hoisted.
+ */
+router.use('/billing', platformBillingRoutes);
+
+/**
+ * Where a frontend crash goes (`SA-07`, `PL-04`).
+ *
+ * Mounted **above** `requirePlatformScope`, deliberately: the whole point is
+ * that a parent's white screen reaches the people who can fix it, and a
+ * parent is the one role that will never hold `platform.cross_tenant`. It is
+ * the only route in this file that is not the platform's own.
+ *
+ * Authenticated, though. A crash on the sign-in screen is therefore not
+ * captured, and that is the trade taken knowingly: an unauthenticated write
+ * endpoint on a product holding children's data is a spam and poisoning
+ * vector, and an error log an anonymous caller can fill is an error log
+ * nobody reads. `writeLimiter` caps what one signed-in account can do with
+ * it.
+ *
+ * Severity is fixed at MEDIUM inside the service rather than taken from the
+ * payload — see the note there. The platform summary alarms on unresolved
+ * HIGH and CRITICAL, and an endpoint this open must not be able to decide
+ * what wakes somebody up.
+ */
+router.post(
+  '/client-errors',
+  authenticate,
+  writeLimiter,
+  validate({
+    body: z.object({
+      message: z.string().trim().min(1).max(2000),
+      name: z.string().trim().max(200).optional(),
+      stack: z.string().trim().max(10_000).optional(),
+      componentStack: z.string().trim().max(10_000).optional(),
+      /** The in-app route that was open, not an API endpoint. */
+      path: z.string().trim().max(500).optional(),
+    }),
+  }),
+  asyncHandler(async (req, res) =>
+    // Accepted, not created: the client is telling us something and must not
+    // wait on, or care about, what we did with it.
+    ok(res, { accepted: Boolean(await recordClientError(req.body, req)) }),
+  ),
+);
+
 router.use(authenticate, resolveTenant, requirePlatformScope);
 
 /** Shared across the log endpoints: how far back, and whose. */
@@ -42,6 +105,162 @@ router.get(
   '/summary',
   authorize(P.PLATFORM_ANALYTICS_VIEW),
   asyncHandler(async (_req, res) => ok(res, await platform.platformSummary())),
+);
+
+/* -------------------------------------------------------------------------- */
+/* Analytics (`SA-12`)                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The cross-tenant view.
+ *
+ * `services/platformAnalyticsService.js` explains why these are a separate
+ * module rather than a flag on the school reports: its functions take a
+ * window and **no `ctx`**, so there is no tenant to pass them and no branch
+ * inside `reportService` that could ever be reached by a school.
+ *
+ * Every one of them is behind `requirePlatformScope` at the top of this file
+ * and `platform.analytics.view` here.
+ */
+const analyticsQuery = z.object({
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+});
+
+const analytics = [
+  ['growth', (q) => analyticsService.growth(q)],
+  ['operations', (q) => analyticsService.operations(q)],
+  ['revenue', (q) => analyticsService.revenue(q)],
+  ['health', (q) => analyticsService.health(q)],
+];
+
+for (const [name, run] of analytics) {
+  router.get(
+    `/analytics/${name}`,
+    authorize(P.PLATFORM_ANALYTICS_VIEW),
+    validate({ query: analyticsQuery }),
+    asyncHandler(async (req, res) => ok(res, await run(req.query))),
+  );
+}
+
+/** Ranked schools: the one query in the product that returns many tenants' rows. */
+router.get(
+  '/analytics/tenants',
+  authorize(P.PLATFORM_ANALYTICS_VIEW),
+  validate({
+    query: analyticsQuery.extend({ limit: z.coerce.number().int().min(1).max(50).optional() }),
+  }),
+  asyncHandler(async (req, res) =>
+    ok(res, await analyticsService.tenants(req.query, { limit: req.query.limit ?? 10 })),
+  ),
+);
+
+/* -------------------------------------------------------------------------- */
+/* Broadcasts (`SA-13`, `SA-23`)                                              */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One wording, delivered into many schools as an announcement of each
+ * school's own. `services/broadcastService.js` explains the fan-out and
+ * `models/PlatformBroadcast.js` explains why `Announcement.schoolId` stayed
+ * required.
+ *
+ * `SA-23` — a direct word to one school's administrators — is this with
+ * `schoolIds` holding one school and the audience set to `STAFF`. It is the
+ * same mechanism rather than a second one, because a message to one school
+ * and a message to forty differ only in the length of a list.
+ */
+const broadcastBody = z.object({
+  title: z.string().trim().min(1).max(160),
+  body: z.string().trim().min(1).max(4000),
+  kind: z.enum(Object.values(ANNOUNCEMENT_KIND)).optional(),
+  priority: z.enum(Object.values(NOTIFICATION_PRIORITY)).optional(),
+  /* No CLASSES or BUSES: those name ids that mean nothing in the next tenant. */
+  audience: z
+    .array(z.enum(['EVERYONE', 'PARENTS', 'TEACHERS', 'CREW', 'STAFF']))
+    .min(1)
+    .max(5),
+  requiresAcknowledgement: z.boolean().optional(),
+  acknowledgeBy: z.coerce.date().nullable().optional(),
+  targetAll: z.boolean().optional(),
+  schoolIds: z.array(objectId).max(broadcasts.MAX_SCHOOLS).optional(),
+});
+
+const broadcastIdParam = z.object({ id: z.string().trim().min(3).max(40) });
+
+router.get(
+  '/broadcasts',
+  authorize(P.PLATFORM_BROADCAST),
+  validate({
+    query: paginationQuery.extend({
+      status: z.enum(Object.values(BROADCAST_STATUS)).optional(),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    const { items, total, page: pageNo, limit } = await broadcasts.listBroadcasts(req.query);
+    return page(res, items, { total, page: pageNo, limit });
+  }),
+);
+
+/**
+ * Which schools a draft would reach **right now**.
+ *
+ * Declared before `/broadcasts/:id` so the literal path wins.
+ */
+router.post(
+  '/broadcasts/targets',
+  authorize(P.PLATFORM_BROADCAST),
+  validate({
+    body: z.object({
+      targetAll: z.boolean().optional(),
+      schoolIds: z.array(objectId).max(broadcasts.MAX_SCHOOLS).optional(),
+    }),
+  }),
+  asyncHandler(async (req, res) => ok(res, await broadcasts.resolveTargets(req.body))),
+);
+
+router.get(
+  '/broadcasts/:id',
+  authorize(P.PLATFORM_BROADCAST),
+  validate({ params: broadcastIdParam }),
+  asyncHandler(async (req, res) => ok(res, await broadcasts.getBroadcast(req.params.id))),
+);
+
+router.post(
+  '/broadcasts',
+  writeLimiter,
+  authorize(P.PLATFORM_BROADCAST),
+  validate({ body: broadcastBody }),
+  asyncHandler(async (req, res) =>
+    created(res, await broadcasts.createBroadcast(contextFrom(req), req.body)),
+  ),
+);
+
+router.patch(
+  '/broadcasts/:id',
+  writeLimiter,
+  authorize(P.PLATFORM_BROADCAST),
+  validate({ params: broadcastIdParam, body: broadcastBody.partial() }),
+  asyncHandler(async (req, res) => ok(res, await broadcasts.updateBroadcast(req.params.id, req.body))),
+);
+
+router.delete(
+  '/broadcasts/:id',
+  writeLimiter,
+  authorize(P.PLATFORM_BROADCAST),
+  validate({ params: broadcastIdParam }),
+  asyncHandler(async (req, res) => ok(res, await broadcasts.deleteBroadcast(req.params.id))),
+);
+
+/** The one that writes into every selected tenant. Drafts only, once. */
+router.post(
+  '/broadcasts/:id/send',
+  writeLimiter,
+  authorize(P.PLATFORM_BROADCAST),
+  validate({ params: broadcastIdParam }),
+  asyncHandler(async (req, res) =>
+    ok(res, await broadcasts.send(contextFrom(req), req.params.id, { req })),
+  ),
 );
 
 /* -------------------------------------------------------------------------- */
@@ -106,6 +325,22 @@ const createSchoolSchema = z.object({
     lastName: z.string().trim().max(80).optional(),
     phone: z.string().trim().max(20).optional(),
   }),
+
+  /**
+   * Put them on a package as they are created (`SA-19`, `SA-26`).
+   *
+   * Optional, so a school can still be created and sold to later. Supplying
+   * it is the normal path, because a school that arrives on nothing is a
+   * school the access gate has to leave wide open — see the note in
+   * `accessService`.
+   */
+  package: z
+    .object({
+      packageId: z.string().trim().min(3).max(24),
+      term: z.enum(Object.values(SUBSCRIPTION_TERM)).default(SUBSCRIPTION_TERM.ONE_YEAR),
+      trial: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 router.post(
@@ -148,6 +383,44 @@ const updateSchoolSchema = z.object({
     })
     .optional(),
 });
+
+/**
+ * The same change across several schools (`SA-14`).
+ *
+ * Declared **before** `/schools/:schoolId`, which is the route that would
+ * otherwise take it: Express matches on shape, so `/schools/bulk-status`
+ * reads as that route with `schoolId: 'bulk-status'`, fails the object-id
+ * check and answers 422 — a validation error for a request that was never
+ * invalid. The literal path has to be registered first.
+ *
+ * The same permission as the single-school version and the same reason rule:
+ * suspending eleven schools without saying why is eleven times the problem,
+ * not a smaller one.
+ */
+router.patch(
+  '/schools/bulk-status',
+  writeLimiter,
+  authorize(P.SCHOOL_SUSPEND),
+  /*
+   * Spelled out rather than built from `statusSchema`, which is declared
+   * further down beside the single-school route: this route has to be
+   * registered before `/schools/:schoolId`, and a `const` cannot be read
+   * above its own declaration.
+   */
+  validate({
+    body: z
+      .object({
+        schoolIds: z.array(objectId).min(1).max(platform.MAX_BULK_SCHOOLS),
+        status: z.enum(Object.values(SCHOOL_STATUS)),
+        reason: z.string().trim().max(500).optional(),
+      })
+      .refine((d) => d.status !== SCHOOL_STATUS.SUSPENDED || Boolean(d.reason?.length), {
+        message: 'A reason is required when suspending a school.',
+        path: ['reason'],
+      }),
+  }),
+  asyncHandler(async (req, res) => ok(res, await platform.bulkSetSchoolStatus(req.body, { req }))),
+);
 
 router.patch(
   '/schools/:schoolId',

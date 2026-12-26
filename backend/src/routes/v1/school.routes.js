@@ -65,6 +65,7 @@ const updateSchema = z.object({
       notifyParentsOnDeviation: z.boolean().optional(),
       reconciliationOverrideRequiresAdmin: z.boolean().optional(),
       locationRetentionDays: z.coerce.number().int().min(1).max(365).optional(),
+      complaintResponseHours: z.coerce.number().int().min(1).max(720).optional(),
     })
     .optional(),
 });

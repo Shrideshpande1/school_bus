@@ -14,7 +14,6 @@ import {
   CardHeader,
   EmptyState,
   ErrorState,
-  PageHeader,
   StatCard,
 } from '../../components/ui/index.js';
 
@@ -58,24 +57,20 @@ export function LiveFleetPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Live fleet"
-        description="Where every bus is, right now"
-        action={
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
-              <Radio
-                className={`size-3.5 ${connected ? 'text-status-ok' : 'text-gray-400 dark:text-gray-500'}`}
-                aria-hidden="true"
-              />
-              {connected ? 'Live' : 'Reconnecting…'}
-            </span>
-            <Button variant="secondary" size="sm" icon={RefreshCw} onClick={refresh}>
-              Refresh
-            </Button>
-          </div>
-        }
-      />
+      {/* The connection state stays: a map that has quietly stopped updating
+          looks exactly like a fleet that has stopped moving. */}
+      <div className="flex items-center justify-end gap-3">
+        <span className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
+          <Radio
+            className={`size-3.5 ${connected ? 'text-status-ok' : 'text-gray-400 dark:text-gray-500'}`}
+            aria-hidden="true"
+          />
+          {connected ? 'Live' : 'Reconnecting…'}
+        </span>
+        <Button variant="secondary" icon={RefreshCw} onClick={refresh}>
+          Refresh
+        </Button>
+      </div>
 
       {!connected && (
         <Alert variant="warning" title="Reconnecting">

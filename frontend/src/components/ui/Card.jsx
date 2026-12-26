@@ -92,8 +92,9 @@ export function StatCard({ label, value, tone = 'idle', icon: Icon, hint, classN
     <Card className={clsx('p-4', className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          {/* Reference §10: metric labels are uppercase and letter-spaced. */}
-          <p className="truncate text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+          {/* Sentence case, like the table heads: a label that shouts competes
+              with the number it is labelling. */}
+          <p className="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
             {label}
           </p>
           <p className={clsx('text-2xl font-semibold tabular-nums', tones[effectiveTone])}>
@@ -115,7 +116,7 @@ export function StatCard({ label, value, tone = 'idle', icon: Icon, hint, classN
 export function DescriptionItem({ label, children, className }) {
   return (
     <div className={clsx('space-y-0.5', className)}>
-      <dt className="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+      <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">
         {label}
       </dt>
       {/* Reference §4: an empty value is an em dash, never a blank cell. */}

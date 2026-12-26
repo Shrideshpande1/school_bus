@@ -6,7 +6,6 @@ import { Bus as BusIcon, CheckCircle2, Radio, Users, WifiOff } from 'lucide-reac
 import { api, unwrap } from '../../api/client.js';
 import { useRecord } from '../../hooks/useResource.js';
 import { useLiveNotifications } from '../../hooks/useLiveNotifications.js';
-import { useAuth } from '../../hooks/useAuth.js';
 import {
   Alert,
   Badge,
@@ -16,7 +15,6 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
-  PageHeader,
   StatCard,
   StatusBadge,
 } from '../../components/ui/index.js';
@@ -33,8 +31,6 @@ import {
  * dashboard with a permanent row of warnings is a dashboard nobody reads.
  */
 export function OperationsDashboard() {
-  const { user } = useAuth();
-
   const fetchSummary = useCallback(() => api.get('/dashboard/operations').then(unwrap), []);
   const { data, loading, error, reload } = useRecord(fetchSummary, 'operations');
 
@@ -50,10 +46,6 @@ export function OperationsDashboard() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title={`Good ${partOfDay()}, ${user?.firstName ?? ''}`.trim()}
-        description={user?.school?.name}
-      />
 
       {/* Anything wrong, first and unmissable. */}
       <ProblemBanners safety={safety} fleet={fleet} />
@@ -266,12 +258,5 @@ function ProblemBanners({ safety, fleet }) {
 
   return <div className="space-y-3">{banners}</div>;
 }
-
-const partOfDay = () => {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'morning';
-  if (hour < 17) return 'afternoon';
-  return 'evening';
-};
 
 export default OperationsDashboard;

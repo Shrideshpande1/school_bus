@@ -43,7 +43,18 @@ const busDeviceSchema = new Schema(
     /** The crew member this device belongs to, when it is a personal phone. */
     userId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
 
-    platform: { type: String, trim: true, maxlength: 40 },
+    /**
+     * 60, to match `enrolSchema` in `tracking.routes.js`.
+     *
+     * It was 40 while the route allowed 60, so a crew phone enrolling with
+     * the first sixty characters of a real browser's user agent passed
+     * validation and then failed Mongoose — a 422 the crew never saw,
+     * `authorizeFix` refusing every subsequent GPS fix, and a bus that never
+     * appeared to move on the parents' map. A field length that two layers
+     * disagree about is a field that works in the tests and not in a
+     * browser.
+     */
+    platform: { type: String, trim: true, maxlength: 60 },
     osVersion: { type: String, trim: true, maxlength: 40 },
     appVersion: { type: String, trim: true, maxlength: 40 },
 

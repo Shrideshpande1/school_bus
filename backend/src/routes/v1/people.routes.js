@@ -21,11 +21,18 @@ import { contextFrom, createCrudController } from '../../controllers/crudControl
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { ok, created, page } from '../../utils/response.js';
 import { recordAudit } from '../../services/auditService.js';
-import { AUDIT_ACTION } from '../../constants/domain.js';
+import { AUDIT_ACTION, BUS_OWNERSHIP, USER_STATUS } from '../../constants/domain.js';
+import { asBoolean, asEnum, asNumber, parseFilters } from '../../utils/pagination.js';
 import { ROLES } from '../../constants/roles.js';
 
 import * as studentService from '../../services/studentService.js';
-import { classScopeFor, myClasses } from '../../services/teacherService.js';
+import * as studentImportService from '../../services/studentImportService.js';
+import {
+  assignClassTeacher,
+  classScopeFor,
+  myClasses,
+  setClassAssignments,
+} from '../../services/teacherService.js';
 import { createCrudService } from '../../services/crudService.js';
 import {
   driverRepo,
@@ -144,6 +151,47 @@ router.post(
   ),
 );
 
+/* Bulk import ------------------------------------------------------------- */
+
+/**
+ * `SC-20`. Two endpoints, and the first one writes nothing.
+ *
+ * The file arrives as text in a JSON body rather than as multipart: a
+ * spreadsheet of a thousand children is a tenth of `MAX_REQUEST_BODY`, the
+ * browser can read it with `FileReader` without uploading anything, and
+ * nothing is ever written to disk — so there is no stored file to leak, no
+ * temporary directory to clean up, and no second route that serves a list of
+ * children back to whoever holds a link.
+ *
+ * Both take `student.create`. The preview is the weaker-looking of the two
+ * and is not: it answers *which of these admission numbers are already in
+ * this school*, which is a read of the roll, and it must cost the same
+ * permission as adding to it.
+ */
+const importSchema = z.object({
+  csv: z.string().min(1).max(studentImportService.MAX_CSV_CHARS),
+});
+
+router.post(
+  '/students/import/preview',
+  writeLimiter,
+  authorize(P.STUDENT_CREATE),
+  validate({ body: importSchema }),
+  asyncHandler(async (req, res) =>
+    ok(res, await studentImportService.preview(contextFrom(req), req.body.csv)),
+  ),
+);
+
+router.post(
+  '/students/import',
+  writeLimiter,
+  authorize(P.STUDENT_CREATE),
+  validate({ body: importSchema }),
+  asyncHandler(async (req, res) =>
+    ok(res, await studentImportService.commit(contextFrom(req), req.body.csv, { req })),
+  ),
+);
+
 router.patch(
   '/students/:id',
   writeLimiter,
@@ -212,10 +260,19 @@ router.delete(
 router.get(
   '/parents',
   authorize(P.PARENT_VIEW),
-  validate({ query: paginationQuery }),
+  validate({
+    query: paginationQuery.extend({
+      status: z.enum(Object.values(USER_STATUS)).optional(),
+    }),
+  }),
   asyncHandler(async (req, res) => {
     const { items, total, page: pageNo, limit } = await userRepo.list(contextFrom(req), {
-      filter: { role: ROLES.PARENT },
+      // `role` is fixed, never taken from the query — this endpoint lists
+      // parents, and a caller must not be able to turn it into a user dump.
+      filter: {
+        role: ROLES.PARENT,
+        ...parseFilters(req.query, { status: asEnum(Object.values(USER_STATUS)) }),
+      },
       query: req.query,
       select: 'publicId firstName lastName email phone status childStudentIds lastLoginAt createdAt',
       defaultSort: { lastName: 1, firstName: 1 },
@@ -331,7 +388,20 @@ const classSchema = z.object({
  */
 function mountDirectory(
   path,
-  { repo, resourceType, createSchema, updateSchema, permissions, label, listHandler },
+  {
+    repo,
+    resourceType,
+    createSchema,
+    updateSchema,
+    permissions,
+    label,
+    listHandler,
+    // What the directory's table may narrow itself by. The zod schema refuses
+    // anything else outright; `filterSpec` is the second gate, in the shape
+    // `parseFilters` wants.
+    listQuery = paginationQuery,
+    filterSpec,
+  },
 ) {
   const service = createCrudService({
     repo,
@@ -340,14 +410,14 @@ function mountDirectory(
     updatedAction: AUDIT_ACTION.USER_UPDATED,
     label,
   });
-  const controller = createCrudController(service);
+  const controller = createCrudController(service, { filterSpec });
 
   // `listHandler` lets a collection narrow its list by relationship — classes
   // do, for a teacher. Everything else takes the generated one.
   router.get(
     path,
     authorize(permissions.view),
-    validate({ query: paginationQuery }),
+    validate({ query: listQuery }),
     listHandler ?? controller.list,
   );
   router.get(`${path}/:id`, authorize(permissions.view), validate({ params: idParam }), controller.get);
@@ -367,9 +437,17 @@ function mountDirectory(
   );
 }
 
+const staffListQuery = paginationQuery.extend({
+  isActive: z.enum(['true', 'false']).optional(),
+  employmentType: z.enum(Object.values(BUS_OWNERSHIP)).optional(),
+});
+const staffFilters = { isActive: asBoolean, employmentType: asEnum(Object.values(BUS_OWNERSHIP)) };
+
 const named = (doc) => `${doc?.firstName ?? ''} ${doc?.lastName ?? ''}`.trim();
 
 mountDirectory('/drivers', {
+  listQuery: staffListQuery,
+  filterSpec: staffFilters,
   repo: driverRepo,
   resourceType: 'Driver',
   createSchema: driverSchema,
@@ -379,6 +457,8 @@ mountDirectory('/drivers', {
 });
 
 mountDirectory('/caretakers', {
+  listQuery: staffListQuery,
+  filterSpec: staffFilters,
   repo: caretakerRepo,
   resourceType: 'Caretaker',
   createSchema: caretakerSchema,
@@ -387,7 +467,78 @@ mountDirectory('/caretakers', {
   label: named,
 });
 
+/**
+ * Which classes a teacher is responsible for.
+ *
+ * Kept off the teacher record's own PATCH, the way a student's bus is kept off
+ * the student's: this is a relationship between two directories, it is edited
+ * from its own screen, and it carries its own audit entry. It is also the
+ * switch that decides whether a teacher sees anything at all, which is not a
+ * thing to change by accident while correcting a phone number.
+ */
+const teacherAssignmentsSchema = z.object({
+  assignments: z
+    .array(
+      z.object({
+        classId: objectId,
+        sectionId: objectId.nullable().optional(),
+        isClassTeacher: z.boolean().optional(),
+      }),
+    )
+    .max(40),
+});
+
+/**
+ * The class teacher of one section.
+ *
+ * Its own route rather than part of the class PATCH, for the reason the
+ * teacher's own assignments are separate too: this is a relationship between
+ * two directories, it is written at both ends in one transaction, and it
+ * carries its own audit entry. Editing it from the organisation chart should
+ * not mean sending back the whole class — including the other sections — and
+ * risking a stale copy of them overwriting somebody else's edit.
+ *
+ * A null `teacherId` clears the post.
+ */
+const classTeacherSchema = z.object({
+  sectionId: objectId,
+  teacherId: objectId.nullable(),
+});
+
+router.put(
+  '/classes/:id/class-teacher',
+  writeLimiter,
+  authorize(P.CLASS_UPDATE, P.TEACHER_UPDATE),
+  validate({ params: idParam, body: classTeacherSchema }),
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      await assignClassTeacher(
+        contextFrom(req),
+        { classId: req.params.id, sectionId: req.body.sectionId, teacherId: req.body.teacherId },
+        { req },
+      ),
+    ),
+  ),
+);
+
+router.put(
+  '/teachers/:id/assignments',
+  writeLimiter,
+  authorize(P.TEACHER_UPDATE),
+  validate({ params: idParam, body: teacherAssignmentsSchema }),
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      await setClassAssignments(contextFrom(req), req.params.id, req.body.assignments, { req }),
+    ),
+  ),
+);
+
 mountDirectory('/teachers', {
+  // No `employmentType`: a teacher is never a contractor's employee.
+  listQuery: paginationQuery.extend({ isActive: z.enum(['true', 'false']).optional() }),
+  filterSpec: { isActive: asBoolean },
   repo: teacherRepo,
   resourceType: 'Teacher',
   createSchema: teacherSchema,
@@ -408,7 +559,10 @@ const listClasses = asyncHandler(async (req, res) => {
   const classIds = await classScopeFor(ctx, ctx.actor);
 
   const { items, total, page: pageNo, limit } = await classRepo.list(ctx, {
-    filter: classIds === null ? {} : { _id: { $in: classIds } },
+    filter: {
+      ...(classIds === null ? {} : { _id: { $in: classIds } }),
+      ...parseFilters(req.query, { isActive: asBoolean, level: asNumber }),
+    },
     query: req.query,
     defaultSort: { level: 1, name: 1 },
   });
@@ -417,6 +571,10 @@ const listClasses = asyncHandler(async (req, res) => {
 });
 
 mountDirectory('/classes', {
+  listQuery: paginationQuery.extend({
+    isActive: z.enum(['true', 'false']).optional(),
+    level: z.coerce.number().int().min(-5).max(15).optional(),
+  }),
   listHandler: listClasses,
   repo: classRepo,
   resourceType: 'Class',

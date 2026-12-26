@@ -24,6 +24,27 @@ const headed = process.argv.includes('--headed');
 const outIndex = process.argv.indexOf('--out');
 const outDir = resolve(outIndex > -1 ? process.argv[outIndex + 1] : 'screenshots/admin-screens');
 
+
+/**
+ * What screen are we on?
+ *
+ * The page heading used to answer this, until the list screens lost theirs —
+ * they only repeated the navigation item directly above them. The active nav
+ * item is the better signal anyway: it proves the route resolved *and* that
+ * the chrome agrees with it. Falls back to a heading for the screens that
+ * still carry one (the password gate, a crew screen, a record detail).
+ */
+async function screenLabel(page) {
+  // Scoped to the navigation: the profile chip is a NavLink too, and on
+  // `/profile` it is also `aria-current`, which made the "screen" read as the
+  // signed-in user's name.
+  for (const selector of ['nav [aria-current="page"]', '[aria-current="page"]', 'h1']) {
+    const el = page.locator(selector).first();
+    if ((await el.count()) > 0) return ((await el.textContent()) ?? '').trim();
+  }
+  return '';
+}
+
 const problems = [];
 const steps = [];
 const log = (...args) => console.log(...args);
@@ -59,7 +80,8 @@ async function main() {
       .waitForFunction(
         () => {
           const main = document.querySelector('#main') ?? document.body;
-          return Boolean(main.querySelector('h1')) && !/Loading/i.test(main.innerText ?? '');
+          const text = main.innerText ?? '';
+          return text.trim().length > 40 && !/Loading/i.test(text);
         },
         { timeout: 15_000 },
       )
@@ -104,9 +126,9 @@ async function main() {
 
   log('\nOpening Trips…');
   await page.goto(`${APP}/trips`, { waitUntil: 'networkidle' });
-  const tripsHeading = await page.getByRole('heading', { level: 1 }).first().textContent();
-  log(`  heading: ${tripsHeading}`);
-  if (!/trip/i.test(tripsHeading ?? '')) problems.push('trips: unexpected heading');
+  const tripsScreen = await screenLabel(page);
+  log(`  screen: ${tripsScreen}`);
+  if (!/trip/i.test(tripsScreen)) problems.push('trips: unexpected screen');
   await shot('01-trips');
 
   // The list is seeded with today's trips; opening one proves the detail view.

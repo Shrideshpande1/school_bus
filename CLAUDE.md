@@ -42,6 +42,18 @@ Only read the files relevant to the current task.
 - Never store GPS history every second in MongoDB.
 - Live GPS state belongs in Redis; historical samples are persisted at controlled intervals.
 - Student boarding/offboarding is an event, not a simple boolean.
+- A driver records attendance only on a bus whose `crewMode` is `DRIVER_ONLY`,
+  and only on their own trip. The decision is read from the trip's frozen
+  `crewMode`, never from the bus as it stands today. A driver-only bus cannot
+  name a caretaker, and a trip on one cannot be created without a driver.
+- A tenant never confirms its own payment. Declaring a transfer and confirming
+  one are separate records with separate permissions; only the platform holds
+  `payment.confirm`, and only a confirmed payment settles an invoice or starts
+  a term.
+- Money is integer paise. A rupee figure exists only in `utils/money.js` and in
+  a form field.
+- An expired subscription restricts writes and never blocks a read, a safety
+  action, a trip already running, or the school's own route back to paying us.
 - Temporary bus reassignment must not overwrite the student's permanent transport assignment.
 - Do not put business logic in controllers.
 - Prefer services + repositories/models + validators.
@@ -94,6 +106,7 @@ read-only reference; update `docs/` instead.
 | `routes/v1/` | routers |
 | `validators/` | request schemas |
 | `sockets/` | handshake auth, room authorization, tracking handlers |
+| `services/orgChart/` | the organisation chart: `nodes` (the contract), `branches` (the root), `groups` (the branches that load on demand), `permissions` (which branches a caller gets) |
 | `queues/` `jobs/` | BullMQ queues and workers |
 | `utils/` | publicId, geo, pagination, redaction, idempotency |
 | `seed/` | demo tenant seeder |
@@ -104,6 +117,7 @@ read-only reference; update `docs/` instead.
 | `api/` | axios client and per-domain endpoint modules |
 | `components/ui/` | the shared component kit |
 | `components/map/` | `MapView` provider abstraction |
+| `modules/orgchart/` | the organisation canvas: React Flow + dagre, branches opening in place, with a drawer and per-node actions |
 | `layouts/` | Admin, Crew, Parent, Public shells |
 | `modules/` | feature folders |
 | `hooks/` `store/` `router/` `utils/` | as named |
@@ -128,13 +142,19 @@ OpenStreetMap tiles.
 | backend | `npm run dev` | API with watch mode |
 | backend | `npm test` | Vitest suite |
 | backend | `npm run lint` | ESLint |
-| backend | `npm run seed` | Reset and seed the demo tenant |
+| backend | `npm run seed` | Seed the demo tenant and its operational history; additive, safe to re-run. `-- --fresh` drops the database first |
+| backend | `npm run seed:story` | The history alone: two finished school days, a morning in progress, the calendar, the safety records and a sale carried end to end |
 | backend | `npm run simulate` | Drive seeded buses along their routes |
 | backend | `npm run seed:trip` | Today's trips; `-- --start` runs them |
 | backend | `npm run verify:logins` | Check every role can still sign in |
 | frontend | `npm run dev` | Vite dev server |
 | frontend | `npm run build` | Production build |
 | frontend | `npm test` | Vitest + Testing Library |
+| frontend | `npm run drive:org` | Drive the organisation chart in a real browser |
+| frontend | `npm run drive:sale` | Drive the whole sale — request, quote, accept, invoice, pay, confirm — in a real browser |
+| frontend | `npm run drive:incident` | Drive a breakdown: the crew report it, the office sends another bus |
+| backend | `npm run check:constants` | The two permission lists agree, and every permission belongs to a role |
+| backend | `npm run check:roadmap` | `ROADMAP.md`'s summary table still adds up to its own rows |
 
 Tests use the `school_bus_test` database on the same Docker MongoDB, so the stack
 must be up before running them.

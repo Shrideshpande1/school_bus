@@ -39,6 +39,8 @@
 - Start/end trip
 - Vehicle issue
 - Emergency
+- On a driver-only vehicle — a minivan or small bus with no caretaker — also
+  everything under Caretaker below. The vehicle decides, not the person.
 
 ## Caretaker
 - Student manifest

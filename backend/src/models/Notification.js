@@ -79,6 +79,13 @@ const notificationSchema = new Schema(
       busId: { type: Schema.Types.ObjectId, ref: 'Bus', default: null },
       busFleetNumber: { type: String, maxlength: 20 },
       stopName: { type: String, maxlength: 120 },
+      /**
+       * The announcement this notification is the nudge for, if it is one.
+       * The public id as well as the reference, because the client opens it
+       * by public id and should not need a second round trip to learn it.
+       */
+      announcementId: { type: Schema.Types.ObjectId, ref: 'Announcement', default: null },
+      announcementPublicId: { type: String, maxlength: 24 },
     },
 
     /**

@@ -16,6 +16,7 @@ import {
   clearAccessToken,
   setActiveSchoolId,
   getActiveSchoolId,
+  refreshAccessToken,
   unwrap,
   normalizeError,
 } from '../api/client.js';
@@ -30,6 +31,11 @@ const initialState = {
   /** Server-reported auth capabilities, e.g. whether to show the Google button. */
   config: { googleEnabled: false, googleClientId: null, passwordMinLength: 12 },
 };
+
+/** Backoff between session-restore attempts when the server cannot be reached. */
+const RESTORE_RETRY_DELAYS = [400, 1200, 3000];
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /* -------------------------------------------------------------------------- */
 /* Thunks                                                                     */
@@ -51,18 +57,44 @@ export const fetchAuthConfig = createAsyncThunk('auth/config', async (_arg, { re
  * refresh cookie survives, so we exchange it for a new access token before
  * deciding whether to show the login screen. Without this, every reload would
  * sign the user out.
+ *
+ * This goes through `refreshAccessToken` rather than posting to `/auth/refresh`
+ * itself. Posting directly stepped around the single-flight guard, so a reload
+ * that also triggered a 401 somewhere sent two exchanges of the same cookie —
+ * and the second looked exactly like a replayed token to the server.
  */
 export const restoreSession = createAsyncThunk('auth/restore', async (_arg, { rejectWithValue }) => {
-  try {
-    const data = unwrap(await api.post('/auth/refresh', {}));
-    setAccessToken(data.accessToken);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await refreshAccessToken();
 
-    const me = unwrap(await api.get('/auth/me'));
-    return { user: me.user, permissions: me.permissions, tenant: me.tenant };
-  } catch (err) {
-    clearAccessToken();
-    // Not an error worth showing: "no session" is the normal first-visit case.
-    return rejectWithValue(normalizeError(err));
+      const me = unwrap(await api.get('/auth/me'));
+      return { user: me.user, permissions: me.permissions, tenant: me.tenant };
+    } catch (err) {
+      const error = normalizeError(err);
+
+      /*
+       * `status: 0` means no answer came back at all — the laptop woke before
+       * its network did, the API is restarting, the tunnel dropped. That says
+       * nothing about whether the session is valid, so it must not be read as
+       * "signed out": doing so is what sent people to the login screen after
+       * leaving the tab and coming back.
+       */
+      if (error.status === 0 && attempt < RESTORE_RETRY_DELAYS.length) {
+        await delay(RESTORE_RETRY_DELAYS[attempt]);
+        continue;
+      }
+
+      if (error.status === 0) {
+        // Still unreachable. Keep the session and say so, rather than
+        // discarding it — `unreachable` renders a retry, not a login form.
+        return rejectWithValue({ ...error, transient: true });
+      }
+
+      clearAccessToken();
+      // Not an error worth showing: "no session" is the normal first-visit case.
+      return rejectWithValue(error);
+    }
   }
 });
 
@@ -175,7 +207,15 @@ const authSlice = createSlice({
         state.status = 'restoring';
       })
       .addCase(restoreSession.fulfilled, authenticated)
-      .addCase(restoreSession.rejected, unauthenticated)
+      .addCase(restoreSession.rejected, (state, { payload }) => {
+        if (payload?.transient) {
+          // The session may well be fine; we simply could not ask. Hold it.
+          state.status = 'unreachable';
+          state.error = payload;
+          return;
+        }
+        unauthenticated(state);
+      })
 
       .addCase(login.pending, (state) => {
         state.status = 'signing-in';
@@ -225,6 +265,8 @@ export const selectAuthError = (state) => state.auth.error;
 export const selectAuthConfig = (state) => state.auth.config;
 export const selectPermissions = (state) => state.auth.permissions;
 export const selectIsAuthenticated = (state) => state.auth.status === 'authenticated';
+/** The server could not be reached to settle the question. Not the same as signed out. */
+export const selectIsUnreachable = (state) => state.auth.status === 'unreachable';
 /** True while the first session probe is still running — render a splash, not a login form. */
 export const selectIsResolvingSession = (state) =>
   state.auth.status === 'unknown' || state.auth.status === 'restoring';

@@ -12,6 +12,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { connectTestDb, closeTestDb, resetDb, seedTwoSchools, createTestUser } from '../helpers/fixtures.js';
+import { login, authed } from '../helpers/api.js';
 import { deliver, listFor, unreadCount, markRead, markAllRead } from '../../src/services/notificationService.js';
 import { linkParent } from '../../src/services/studentService.js';
 import { Notification } from '../../src/models/Notification.js';
@@ -303,5 +304,58 @@ describe('the inbox', () => {
 
     expect(await listFor(world.mother._id, { unreadOnly: true })).toHaveLength(1);
     expect(await listFor(world.mother._id)).toHaveLength(2);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Reaching your own inbox over HTTP.
+ *
+ * A notification belongs to a person, not to a school: the inbox takes no
+ * identifier and `markRead` is filtered on `userId`. A system admin therefore
+ * has an inbox while having no tenant — and used to be refused it with
+ * `TENANT_REQUIRED`, because this router is mounted at '/' *after* routers that
+ * are also mounted at '/' and apply `requireTenant` to every path beneath
+ * them, including the paths they do not define. Express ran their guard first.
+ *
+ * Mount order is invisible in this file and easy to undo, so it is asserted
+ * here rather than trusted.
+ */
+describe('reading your own notifications over HTTP', () => {
+  it('lets a system admin who has chosen no school read their badge', async () => {
+    const ops = authed((await login('ops@platform.test')).accessToken);
+
+    const res = await ops.get('/notifications/unread-count');
+
+    expect(res.status).toBe(200);
+    expect(typeof res.body.data.unread).toBe('number');
+  });
+
+  it('and their inbox', async () => {
+    const ops = authed((await login('ops@platform.test')).accessToken);
+
+    const res = await ops.get('/notifications');
+
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.data.items)).toBe(true);
+  });
+
+  it('still gives a school administrator theirs', async () => {
+    const admin = authed((await login('admin@alpha.test')).accessToken);
+
+    const res = await admin.get('/notifications/unread-count');
+
+    expect(res.status).toBe(200);
+  });
+
+  it('still refuses an endpoint that genuinely needs a school', async () => {
+    // The guard is not weakened — it is applied where it means something.
+    const ops = authed((await login('ops@platform.test')).accessToken);
+
+    const res = await ops.get('/buses');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('TENANT_REQUIRED');
   });
 });

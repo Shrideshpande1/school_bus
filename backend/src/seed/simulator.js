@@ -24,6 +24,7 @@ import { Route } from '../models/Route.js';
 import { RouteStop } from '../models/RouteStop.js';
 import { BusDevice } from '../models/BusDevice.js';
 import { Caretaker } from '../models/Caretaker.js';
+import { Driver } from '../models/Driver.js';
 import { User } from '../models/User.js';
 import { TRIP_ACTIVE_STATUSES } from '../constants/domain.js';
 import { fromPoint, distanceMeters, interpolate, bearingDegrees, pathLengthMeters } from '../utils/geo.js';
@@ -257,8 +258,16 @@ async function prepare(trip, school) {
    * reporter is crew on the trip, so borrowing any other account would be
    * refused — which is the behaviour being demonstrated.
    */
-  const caretaker = await Caretaker.findById(trip.caretakerId).lean();
-  const user = caretaker?.userId ? await User.findById(caretaker.userId).lean() : null;
+  /*
+   * The caretaker where there is one, the driver where there is not. A
+   * driver-only van has no caretaker to borrow, and skipping it would leave
+   * the one vehicle whose crew arrangement is worth demonstrating sitting
+   * still in every simulated morning.
+   */
+  const caretaker = trip.caretakerId ? await Caretaker.findById(trip.caretakerId).lean() : null;
+  const driver = !caretaker && trip.driverId ? await Driver.findById(trip.driverId).lean() : null;
+  const crew = caretaker ?? driver;
+  const user = crew?.userId ? await User.findById(crew.userId).lean() : null;
 
   if (!user) {
     log(`  ${trip.busId.fleetNumber}: no crew account linked to this trip — skipping.`);

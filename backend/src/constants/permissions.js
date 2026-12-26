@@ -10,6 +10,8 @@ export const PERMISSIONS = Object.freeze({
   // Platform
   CROSS_TENANT_ACCESS: 'platform.cross_tenant',
   PLATFORM_ANALYTICS_VIEW: 'platform.analytics.view',
+  /** Address several schools at once, from the platform plane (`SA-13`, `SA-23`). */
+  PLATFORM_BROADCAST: 'platform.broadcast',
   SYSTEM_SETTINGS_MANAGE: 'system_settings.manage',
   ERROR_LOGS_VIEW: 'error_logs.view',
   SECURITY_LOGS_VIEW: 'security_logs.view',
@@ -112,12 +114,51 @@ export const PERMISSIONS = Object.freeze({
 
   // Communication
   NOTIFICATION_VIEW: 'notification.view',
+  ANNOUNCEMENT_VIEW: 'announcement.view',
+  ANNOUNCEMENT_CREATE: 'announcement.create',
+  ANNOUNCEMENT_UPDATE: 'announcement.update',
+  ANNOUNCEMENT_PUBLISH: 'announcement.publish',
+  ANNOUNCEMENT_ACKNOWLEDGE: 'announcement.acknowledge',
+  TIMETABLE_VIEW: 'timetable.view',
+  TIMETABLE_PUBLISH: 'timetable.publish',
+  EVENT_VIEW: 'event.view',
+  EVENT_MANAGE: 'event.manage',
+  HOLIDAY_MANAGE: 'holiday.manage',
+  COMPLAINT_VIEW: 'complaint.view',
+  COMPLAINT_CREATE: 'complaint.create',
+  COMPLAINT_RESPOND: 'complaint.respond',
+  COMPLAINT_MANAGE: 'complaint.manage',
+  FILE_VIEW: 'file.view',
+  FILE_UPLOAD: 'file.upload',
+  FILE_MANAGE: 'file.manage',
+  CREW_MESSAGE_SEND: 'crew_message.send',
+  CREW_MESSAGE_VIEW: 'crew_message.view',
 
   // Back office
+  ORG_CHART_VIEW: 'org_chart.view',
   REPORTS_VIEW: 'reports.view',
   AUDIT_VIEW: 'audit.view',
   SUBSCRIPTION_VIEW: 'subscription.view',
   SUBSCRIPTION_MANAGE: 'subscription.manage',
+  /**
+   * Ask to be put on a package (`SA-24`).
+   *
+   * Held by a school administrator and by nobody else in a school. It is the
+   * one billing verb a tenant has, and it changes nothing by itself: a
+   * request is a question, and the answer is the platform's.
+   */
+  SUBSCRIPTION_REQUEST: 'subscription.request',
+  PAYMENT_VIEW: 'payment.view',
+  /** Tell us a transfer was made. Declaring is not being paid (`SA-25`). */
+  PAYMENT_DECLARE: 'payment.declare',
+  /**
+   * Say the money arrived.
+   *
+   * Platform-only, and escalating. This is the permission that turns a
+   * sentence typed into a form into a year of service, so it is the one a
+   * tenant must never hold under any circumstances.
+   */
+  PAYMENT_CONFIRM: 'payment.confirm',
 });
 
 export const PERMISSION_VALUES = Object.freeze(Object.values(PERMISSIONS));
@@ -136,6 +177,8 @@ export const PERMISSION_VALUES = Object.freeze(Object.values(PERMISSIONS));
 export const ESCALATING_PERMISSIONS = Object.freeze([
   PERMISSIONS.CROSS_TENANT_ACCESS,
   PERMISSIONS.PLATFORM_ANALYTICS_VIEW,
+  // Writing into every tenant's notification centre at once is platform power.
+  PERMISSIONS.PLATFORM_BROADCAST,
   PERMISSIONS.SYSTEM_SETTINGS_MANAGE,
   PERMISSIONS.ERROR_LOGS_VIEW,
   PERMISSIONS.SECURITY_LOGS_VIEW,
@@ -147,6 +190,7 @@ export const ESCALATING_PERMISSIONS = Object.freeze([
   PERMISSIONS.USER_DEACTIVATE,
   PERMISSIONS.AUDIT_VIEW,
   PERMISSIONS.SUBSCRIPTION_MANAGE,
+  PERMISSIONS.PAYMENT_CONFIRM,
   // Overriding reconciliation is how a trip completes with a child unaccounted
   // for. Handing that out is handing out the ability to close the gap quietly.
   PERMISSIONS.TRIP_OVERRIDE_RECONCILIATION,
