@@ -20,6 +20,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { MANUAL } from '../src/modules/manual/manualContent.js';
 import { JOURNEY } from '../src/modules/manual/journey.js';
 import { ManualPage } from '../src/modules/manual/ManualPage.jsx';
+import { deriveEdges, journeyToFlow, toGraph } from '../src/modules/manual/flowGraph.js';
 import { router } from '../src/router/index.jsx';
 
 /** Every path the router serves, as a full path from the root. */
@@ -180,55 +181,98 @@ describe('the setup journey', () => {
     }
   });
 
-  /*
-   * Stage names are addressed by position, not by text. Two of them contain
-   * the word "bus", which is the sort of thing that makes a by-name query pass
-   * today and match two elements the day somebody adds a ninth stage.
-   */
-  const openJourney = async () => {
-    const user = renderPage();
-    await user.click(
-      screen.getByRole('button', { name: new RegExp(MANUAL[0].question.slice(0, 24), 'i') }),
-    );
-    return { user, tabs: () => screen.getAllByRole('tab') };
-  };
+});
 
-  it('opens the first stage, and walks to the next one', async () => {
-    const { user, tabs } = await openJourney();
-    const [first, second] = JOURNEY.stages;
+/*
+ * The charts, as graphs.
+ *
+ * The content is authored as an ordered list of boxes; the arrows between them
+ * are derived. That is what keeps the drawing and the words the same thing —
+ * and it is also the part that can silently go wrong, by stranding a box with
+ * nothing pointing at it, which on screen simply looks like a chart with a
+ * piece floating beside it.
+ */
+describe('the charts', () => {
+  it('derives a spine, with the side branches rejoining it', () => {
+    for (const entry of MANUAL.filter((e) => e.flow)) {
+      const nodes = entry.flow.nodes;
+      const edges = deriveEdges(nodes);
+      const ids = new Set(nodes.map((n) => n.id));
 
-    expect(tabs()).toHaveLength(JOURNEY.stages.length);
-    expect(tabs()[0]).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText(first.done)).toBeVisible();
+      for (const edge of edges) {
+        expect(ids.has(edge.from) && ids.has(edge.to), `${entry.id}: ${edge.from}→${edge.to}`).toBe(
+          true,
+        );
+      }
 
-    await user.click(screen.getByRole('button', { name: new RegExp(`Next: ${second.short}`, 'i') }));
+      // Everything but the first box is pointed at by something. A box nobody
+      // reaches is a box the reader never gets to.
+      const reached = new Set(edges.map((edge) => edge.to));
+      for (const node of nodes.slice(1)) {
+        expect(reached.has(node.id), `${entry.id}: nothing leads to ${node.id}`).toBe(true);
+      }
 
-    expect(tabs()[1]).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText(second.done)).toBeVisible();
+      // And everything but the end leads somewhere.
+      const leads = new Set(edges.map((edge) => edge.from));
+      for (const node of nodes.filter((n) => n.kind !== 'end')) {
+        expect(leads.has(node.id), `${entry.id}: ${node.id} leads nowhere`).toBe(true);
+      }
+    }
   });
 
-  it('opens a stage pressed out of order', async () => {
-    const { user, tabs } = await openJourney();
+  it('turns every answer of a decision into a labelled arrow', () => {
+    const entry = MANUAL.find((e) => e.id === 'create-a-trip');
+    const edges = deriveEdges(entry.flow.nodes);
 
-    const at = JOURNEY.stages.findIndex((stage) => stage.id === 'trips');
-    const trips = JOURNEY.stages[at];
-    await user.click(tabs()[at]);
-
-    expect(tabs()[at]).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText(trips.title)).toBeVisible();
-    expect(screen.getByText(trips.skip)).toBeVisible();
-    expect(screen.getByText(trips.steps[1].label)).toBeVisible();
+    for (const node of entry.flow.nodes.filter((n) => n.kind === 'decision')) {
+      for (const branch of node.branches) {
+        expect(
+          edges.some((e) => e.from === node.id && e.to === branch.goto && e.label === branch.label),
+        ).toBe(true);
+      }
+    }
   });
 
-  it('walks the stages with the arrow keys', async () => {
-    const { user, tabs } = await openJourney();
+  it('folds the setup journey into one chart, with nothing left floating', () => {
+    const flow = journeyToFlow(JOURNEY);
+    const ids = new Set(flow.nodes.map((n) => n.id));
 
-    tabs()[0].focus();
-    await user.keyboard('{ArrowRight}');
-    expect(tabs()[1]).toHaveAttribute('aria-selected', 'true');
+    // A box per stage, per click, per rule, per skipped stage, plus the two
+    // ends — and the two ends are what make it read as one route rather than
+    // eight unrelated lists.
+    const expected =
+      JOURNEY.stages.length +
+      JOURNEY.stages.reduce((n, s) => n + s.steps.length + s.rules.length + (s.skip ? 1 : 0) + 1, 0) +
+      2;
+    expect(flow.nodes).toHaveLength(expected);
+    expect(ids.size).toBe(flow.nodes.length);
 
-    await user.keyboard('{End}');
-    expect(tabs()[JOURNEY.stages.length - 1]).toHaveAttribute('aria-selected', 'true');
+    for (const edge of flow.edges) {
+      expect(ids.has(edge.from) && ids.has(edge.to), `${edge.from}→${edge.to}`).toBe(true);
+    }
+
+    const reached = new Set(flow.edges.map((e) => e.to));
+    for (const node of flow.nodes.filter((n) => n.kind !== 'start')) {
+      expect(reached.has(node.id), `nothing leads to ${node.id}`).toBe(true);
+    }
+  });
+
+  it('lays every box out somewhere of its own', () => {
+    for (const flow of [...MANUAL.filter((e) => e.flow).map((e) => e.flow), journeyToFlow(JOURNEY)]) {
+      const { nodes, edges } = toGraph(flow);
+
+      expect(nodes).toHaveLength(flow.nodes.length);
+      expect(edges.length).toBeGreaterThan(0);
+
+      const places = new Set(nodes.map((n) => `${Math.round(n.position.x)},${Math.round(n.position.y)}`));
+      expect(places.size, `${flow.title}: two boxes share a position`).toBe(nodes.length);
+
+      for (const node of nodes) {
+        expect(Number.isFinite(node.position.x) && Number.isFinite(node.position.y)).toBe(true);
+        expect(node.width, `${node.id} has a width`).toBeGreaterThan(0);
+        expect(node.height, `${node.id} has a height`).toBeGreaterThan(0);
+      }
+    }
   });
 });
 
@@ -304,6 +348,28 @@ describe('the manual page', () => {
     });
 
     expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(MANUAL.length);
+  });
+
+  /*
+   * The canvas cannot be asserted on in jsdom — React Flow draws into a
+   * container it measures, and jsdom measures everything as zero. What is
+   * checked here is the copy that prints, which is rendered from the same flow
+   * definition: if the chart has the stages in it, so has the drawing.
+   */
+  it('draws the setup chart under the first question', async () => {
+    const user = renderPage();
+    const [first] = MANUAL;
+
+    await user.click(
+      screen.getByRole('button', { name: new RegExp(first.question.slice(0, 24), 'i') }),
+    );
+
+    for (const stage of JOURNEY.stages) {
+      expect(screen.getAllByText(stage.title).length, `${stage.id} is on the chart`).toBeGreaterThan(
+        0,
+      );
+    }
+    expect(screen.getAllByText(JOURNEY.stages[6].skip).length).toBeGreaterThan(0);
   });
 
   it('says so when a search matches nothing', async () => {

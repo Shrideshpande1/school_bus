@@ -354,3 +354,38 @@
     color: inherit;
   }
 }
+
+/*
+ * The manual's charts.
+ *
+ * React Flow draws its edges as SVG paths inside its own container, so the
+ * only way to colour them for both themes is a rule here. Two weights: the
+ * spine, which is the path through the chart, and the asides — what is
+ * compulsory, what if, what breaks if you skip it — which hang off it and are
+ * dashed so the spine stays findable at a glance.
+ */
+.manual-flow .react-flow__edge-path {
+  stroke: #9ca3af;
+  stroke-width: 2;
+}
+.dark .manual-flow .react-flow__edge-path {
+  stroke: #6b7280;
+}
+.manual-flow .manual-edge-aside .react-flow__edge-path {
+  stroke-dasharray: 5 4;
+  stroke-width: 1.5;
+}
+.manual-flow .react-flow__edge-text {
+  font-size: 10px;
+  font-weight: 600;
+  fill: #4b5563;
+}
+.dark .manual-flow .react-flow__edge-text {
+  fill: #d1d5db;
+}
+.manual-flow .react-flow__edge-textbg {
+  fill: #f9fafb;
+}
+.dark .manual-flow .react-flow__edge-textbg {
+  fill: #111827;
+}

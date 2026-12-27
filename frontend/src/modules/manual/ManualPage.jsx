@@ -5,7 +5,6 @@ import { ArrowRight, ChevronDown, Printer } from 'lucide-react';
 
 import { MANUAL } from './manualContent.js';
 import { FlowChart } from './FlowChart.jsx';
-import { SetupJourney } from './SetupJourney.jsx';
 import {
   Button,
   Card,
@@ -216,31 +215,25 @@ export function ManualPage() {
                   */}
                   <CardBody id={`manual-${entry.id}`} hidden={!isOpen} className="manual-body">
                     {/*
-                      Two shapes, because the two kinds of answer are read
-                      differently. A flowchart is a column and sits beside the
-                      prose. A journey is walked left to right, needs the full
-                      width, and comes straight after the overview it expands —
-                      with the refusals left at the foot, where somebody who
-                      has already walked it will look.
+                      Words first, then the chart at full width. A drawn graph
+                      in a narrow column is a graph nobody can read, and the
+                      first question's chart is the whole setup — eight stages
+                      with their side branches — so it needs the page.
                     */}
-                    {entry.journey ? (
-                      <div className="space-y-5">
-                        <Prose answer={entry.answer} />
-                        <Steps steps={entry.steps} title="The whole order, at a glance" />
-                        <SetupJourney journey={entry.journey} />
-                        <Gotchas gotchas={entry.gotchas} />
-                      </div>
-                    ) : (
-                      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-                        <div className="space-y-4">
-                          <Prose answer={entry.answer} />
-                          <Steps steps={entry.steps} />
-                          <Gotchas gotchas={entry.gotchas} />
-                        </div>
-
-                        <FlowChart flow={entry.flow} />
-                      </div>
-                    )}
+                    <div className="space-y-5">
+                      <Prose answer={entry.answer} />
+                      <Steps
+                        steps={entry.steps}
+                        title={entry.journey ? 'The whole order, at a glance' : undefined}
+                      />
+                      <FlowChart
+                        flow={entry.flow}
+                        journey={entry.journey}
+                        active={isOpen}
+                        height={entry.journey ? 'h-[36rem] sm:h-[46rem]' : 'h-[32rem] sm:h-[42rem]'}
+                      />
+                      <Gotchas gotchas={entry.gotchas} />
+                    </div>
                   </CardBody>
                 </Card>
               </li>

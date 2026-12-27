@@ -47,55 +47,84 @@ async function signIn(page, email, password = 'Demo-Password-2026') {
   await page.waitForURL('**/manual');
   await page.waitForTimeout(800);
 
-  const questions = await page.locator('main li[id] > div > h2 > button').count();
+  // Waited for rather than timed: the page now pulls in the graph library, so
+  // the lazy chunk lands later than a fixed pause used to allow for.
+  const heading = page.locator('main li[id] > div > h2 > button');
+  await heading.first().waitFor({ state: 'visible', timeout: 20_000 });
+  const questions = await heading.count();
   check(questions === 10, `ten questions listed (found ${questions})`);
   await page.screenshot({ path: `${OUT}/manual-closed.png`, fullPage: false });
 
   /*
-   * Question one is the setup journey, and it is the reason somebody opens
-   * this page at all. Check it opens, walks, and that pressing a stage out of
-   * order works — a reader who has already done four of them will.
+   * Question one is the whole setup, drawn as one chart, and it is the reason
+   * somebody opens this page at all. A canvas is the one thing a unit test
+   * cannot see — jsdom measures every box as zero and React Flow draws
+   * nothing — so this is where it is checked that boxes and arrows exist, that
+   * they are placed apart, and that the controls work.
    */
   await page.getByRole('button', { name: /I am starting from nothing/i }).click();
+  await page.waitForTimeout(1200);
+
+  const canvas = page.locator('.manual-flow').first();
+  const boxes = canvas.locator('.react-flow__node');
+  const arrows = canvas.locator('.react-flow__edge');
+  const boxCount = await boxes.count();
+  const arrowCount = await arrows.count();
+  check(boxCount > 80, `the setup chart draws its boxes (found ${boxCount})`);
+  check(arrowCount > 80, `the setup chart draws its arrows (found ${arrowCount})`);
+
+  // Every box somewhere of its own. Overlap is the failure dagre exists to
+  // prevent, and it is invisible to any assertion about text.
+  const places = await boxes.evaluateAll((els) =>
+    els.map((el) => el.style.transform).filter(Boolean),
+  );
+  check(new Set(places).size === places.length, 'no two boxes share a position');
+
+  check(
+    await canvas.locator('.react-flow__node', { hasText: 'Add a bus' }).first().isVisible(),
+    'a stage is drawn on the chart',
+  );
+  check(
+    await canvas
+      .locator('.react-flow__node', { hasText: 'What if one person runs the vehicle alone?' })
+      .first()
+      .isVisible(),
+    'a “what if” hangs off its stage',
+  );
+  check(
+    await canvas.locator('.react-flow__edge-text', { hasText: 'what if' }).first().isVisible(),
+    'the arrows are labelled',
+  );
+  await page.screenshot({ path: `${OUT}/journey-chart.png`, fullPage: false });
+
+  await canvas.getByRole('button', { name: 'Zoom in' }).click();
+  await canvas.getByRole('button', { name: 'Fit the whole chart' }).click();
   await page.waitForTimeout(500);
-  const stages = page.getByRole('tab');
-  const stageCount = await stages.count();
-  check(stageCount === 8, `the journey has eight stages (found ${stageCount})`);
-  check(
-    (await stages.nth(0).getAttribute('aria-selected')) === 'true',
-    'the first stage opens by default',
-  );
-  check(await page.getByText('Do this, in this order').isVisible(), 'the stage shows its steps');
-  check(
-    await page.getByText('You have finished this stage when').isVisible(),
-    'the stage says how to tell it is finished',
-  );
-  await page.screenshot({ path: `${OUT}/journey-stage-1.png`, fullPage: true });
+  check(await canvas.locator('.react-flow__node').first().isVisible(), 'zoom and fit keep it drawn');
 
-  await page.getByRole('button', { name: /^Next: Bus$/i }).click();
-  await page.waitForTimeout(300);
-  check(
-    (await stages.nth(1).getAttribute('aria-selected')) === 'true',
-    'Next walks to the following stage',
-  );
-  check(
-    await page.getByText('If you skip this stage').isVisible(),
-    'the stage names what breaks if it is skipped',
-  );
-  await page.screenshot({ path: `${OUT}/journey-stage-2.png`, fullPage: true });
-
-  await stages.nth(6).click();
-  await page.waitForTimeout(300);
-  check(
-    (await stages.nth(6).getAttribute('aria-selected')) === 'true',
-    'a stage can be opened out of order',
-  );
-  await page.screenshot({ path: `${OUT}/journey-stage-7.png`, fullPage: true });
+  await canvas.getByRole('button', { name: /full screen/i }).click();
+  await page.waitForTimeout(700);
+  const full = page.locator('.manual-flow').first();
+  const size = await full.boundingBox();
+  check(size.height > 700, `full screen uses the window (${Math.round(size.height)}px)`);
+  await page.screenshot({ path: `${OUT}/journey-chart-full.png`, fullPage: false });
+  await full.getByRole('button', { name: /leave full screen/i }).click();
+  await page.waitForTimeout(400);
 
   await page.getByRole('button', { name: /How do I create a trip/i }).click();
-  await page.waitForTimeout(400);
-  check(await page.getByText('Creating a day of trips').isVisible(), 'flowchart renders when opened');
-  check(await page.getByText(/one trip per bus per direction per date/i).first().isVisible(), 'flow node text visible');
+  await page.waitForTimeout(1000);
+  check(
+    await page.getByText('Creating a day of trips').first().isVisible(),
+    'flowchart renders when opened',
+  );
+  const trip = page.locator('.manual-flow').nth(1);
+  check(
+    await trip
+      .locator('.react-flow__node', { hasText: 'Is that date a declared holiday?' })
+      .first()
+      .isVisible(),
+    'a question is drawn as its own box',
+  );
   await page.screenshot({ path: `${OUT}/manual-q7.png`, fullPage: true });
 
   // the deep link from the Trips readiness panel
@@ -153,7 +182,9 @@ async function signIn(page, email, password = 'Demo-Password-2026') {
   await icon.click();
   await page.waitForURL('**/crew/manual');
   await page.waitForTimeout(600);
-  check(await page.getByRole('heading', { name: 'Manual', level: 1 }).isVisible(), 'crew manual opens');
+  const crewTitle = page.getByRole('heading', { name: 'Manual', level: 1 });
+  await crewTitle.waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});
+  check(await crewTitle.isVisible(), 'crew manual opens');
   check(await page.getByRole('link', { name: /SOS/i }).isVisible(), 'SOS still reachable');
   await page.getByRole('button', { name: /What happens on the day/i }).click();
   await page.waitForTimeout(400);
@@ -173,7 +204,9 @@ async function signIn(page, email, password = 'Demo-Password-2026') {
   await icon.click();
   await page.waitForURL('**/family/manual');
   await page.waitForTimeout(600);
-  check(await page.getByRole('heading', { name: 'Manual', level: 1 }).isVisible(), 'parent manual opens');
+  const parentTitle = page.getByRole('heading', { name: 'Manual', level: 1 });
+  await parentTitle.waitFor({ state: 'visible', timeout: 20_000 }).catch(() => {});
+  check(await parentTitle.isVisible(), 'parent manual opens');
   await page.screenshot({ path: `${OUT}/manual-parent.png`, fullPage: true });
   await ctx.close();
 }

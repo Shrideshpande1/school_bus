@@ -1,207 +1,226 @@
-import clsx from 'clsx';
-import { Link } from 'react-router-dom';
+import { useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
-  CircleCheckBig,
-  Flag,
-  GitBranch,
-  Info,
-  OctagonAlert,
-} from 'lucide-react';
+  Background,
+  BackgroundVariant,
+  Panel,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import clsx from 'clsx';
+import { Maximize2, Minimize2, Minus, Plus, Scan } from 'lucide-react';
+
+import { journeyToFlow, toGraph } from './flowGraph.js';
+import { ManualNode } from './ManualNode.jsx';
+import { LEGEND, LEGEND_SWATCH } from './legend.js';
+import { FlowList } from './FlowList.jsx';
 
 /**
  * The manual's flowcharts.
  *
- * Authored sequences, not a graph the reader explores. `@xyflow/react` and
- * dagre are already in the bundle for the organisation chart, and they are the
- * wrong tool here: that canvas pans and zooms, it needs a measured height, and
- * it prints as a blank rectangle. A manual has to be readable on a phone, in a
- * printout, and to a screen reader, so a chart here is an ordered list of
- * cards joined by arrows — ordinary elements the browser already knows how to
- * reflow and paginate.
+ * A drawn graph, on a canvas you can zoom and open full screen — boxes,
+ * diamonds and labelled arrows, placed by dagre. The content is still authored
+ * as an ordered list of nodes in `manualContent.js`; nobody draws a diagram by
+ * hand here, and the arrows are derived from the order, so the chart cannot
+ * drift away from the words.
  *
- * The shape every flow is written in:
+ * Two things are deliberate:
  *
- *   { title, nodes: [ { id, kind, label, detail, actor, to, toLabel,
- *                       indent, branches } ] }
+ *   **The canvas is not what prints.** React Flow renders into a transformed
+ *   container with its own scroll surface; on paper it is a cropped rectangle.
+ *   So the same flow is also rendered as a plain ordered list, hidden on
+ *   screen and shown only when printing. One content file, two renderings,
+ *   and the paper copy is complete.
  *
- * `kind` decides the colour and the icon. `branches` belongs to a `decision`
- * and names, for each answer, the node that answer leads to — the node itself
- * still appears in `nodes` in its own place, so the reading order and the
- * chart are the same thing and cannot drift apart.
- *
- * Colour is never the only signal. Every node states its kind as a word, so
- * the chart survives being printed in grey and read by somebody who cannot
- * tell amber from red.
+ *   **The first question is the same renderer.** Its journey — eight stages,
+ *   their clicks, what is compulsory and the "what if" cases — is folded into
+ *   a flow definition by `journeyToFlow`, rather than being a second UI with
+ *   its own rules.
  */
 
-/** Colour, icon and the word that names each kind. */
-const KINDS = {
-  start: {
-    word: 'Start',
-    icon: Flag,
-    card: 'border-gray-300 bg-white dark:border-gray-600 dark:bg-gray-800',
-    chip: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200',
-  },
-  step: {
-    word: 'Step',
-    icon: null, // numbered instead
-    card: 'border-brand-200 bg-brand-50 dark:border-brand-900 dark:bg-brand-900/25',
-    chip: 'bg-brand-100 text-brand-800 dark:bg-brand-900/60 dark:text-brand-200',
-  },
-  decision: {
-    word: 'Check',
-    icon: GitBranch,
-    card: 'border-amber-200 bg-status-warn-bg dark:border-amber-900 dark:bg-status-warn-bg-dk',
-    chip: 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200',
-  },
-  blocked: {
-    word: 'Blocked',
-    icon: OctagonAlert,
-    card: 'border-red-200 bg-status-danger-bg dark:border-red-900 dark:bg-status-danger-bg-dk',
-    chip: 'bg-red-100 text-red-800 dark:bg-red-900/60 dark:text-red-200',
-  },
-  note: {
-    word: 'Meanwhile',
-    icon: Info,
-    card: 'border-dashed border-gray-300 bg-gray-50 dark:border-gray-600 dark:bg-gray-800/60',
-    chip: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300',
-  },
-  end: {
-    word: 'Done',
-    icon: CircleCheckBig,
-    card: 'border-green-200 bg-status-ok-bg dark:border-green-900 dark:bg-status-ok-bg-dk',
-    chip: 'bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-green-200',
-  },
-};
+const NODE_TYPES = { manual: ManualNode };
 
-/**
- * Who does it.
- *
- * Named on the node rather than left to the prose, because the commonest
- * confusion in this product is which half of a flow happens in the office and
- * which happens on a phone on a bus.
- */
-const ACTORS = {
-  office: ['Office', 'bg-brand-100 text-brand-800 dark:bg-brand-900/60 dark:text-brand-200'],
-  crew: ['Driver / caretaker', 'bg-violet-100 text-violet-800 dark:bg-violet-900/50 dark:text-violet-200'],
-  parent: ['Parent', 'bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-200'],
-  system: ['Automatic', 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200'],
-};
+export function FlowChart({
+  flow,
+  journey,
+  className,
+  active = true,
+  height = 'h-[30rem] sm:h-[38rem]',
+}) {
+  const definition = useMemo(() => (journey ? journeyToFlow(journey) : flow), [flow, journey]);
+  const [full, setFull] = useState(false);
+  /** The framed canvas, so the opening view can be measured against it. */
+  const frame = useRef(null);
 
-/** The arrow between two cards. Decoration: the list already carries order. */
-function Connector() {
-  return (
-    <span className="flex h-5 justify-start pl-5" aria-hidden="true">
-      <svg viewBox="0 0 8 20" className="h-5 w-2 text-gray-300 dark:text-gray-600" fill="none">
-        <path d="M4 0 V13" stroke="currentColor" strokeWidth="2" />
-        <path d="M0.5 12 L4 19 L7.5 12" stroke="currentColor" strokeWidth="2" fill="none" />
-      </svg>
-    </span>
-  );
-}
+  const { nodes, edges } = useMemo(() => toGraph(definition), [definition]);
+  if (!nodes.length) return null;
 
-function Node({ node, index, nodes }) {
-  const kind = KINDS[node.kind] ?? KINDS.step;
-  const Icon = kind.icon;
-  const actor = ACTORS[node.actor];
-
-  return (
+  /*
+   * Mounted only while its question is open.
+   *
+   * The ten answers stay in the document whether or not they are open — that
+   * is what lets `beforeprint` reveal them and find-in-page reach them — but a
+   * canvas in a hidden container measures zero, so it would initialise with a
+   * viewport it can never recover from, ten times over, on first paint.
+   */
+  const canvas = !active ? null : (
     <div
+      ref={frame}
       className={clsx(
-        'rounded-card border px-3 py-2',
-        kind.card,
-        // A side branch is drawn inset, so the spine stays readable as a spine.
-        node.indent && 'ml-5 border-l-4',
+        'manual-flow manual-hide-print relative overflow-hidden rounded-card border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900',
+        full ? 'h-full' : height,
       )}
     >
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span
-          className={clsx(
-            'inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] font-semibold',
-            kind.chip,
-          )}
+      <ReactFlowProvider>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={NODE_TYPES}
+          /*
+           * Opens at its first box, at a size somebody can read — never
+           * fitted.
+           *
+           * Fitting is the obvious default and it is wrong for every chart
+           * here: these are tall columns, so fitting one into a frame a third
+           * of its height shrinks the words to grey marks. A chart is read
+           * from the top anyway, so that is where it opens, and the fit button
+           * is there for the overview.
+           */
+          onInit={(instance) => {
+            // After a frame, not during init: the canvas is measured here, and
+            // on the first paint it has not been laid out yet — so reading it
+            // immediately centres every chart against a width it never had.
+            requestAnimationFrame(() => {
+              const width = frame.current?.clientWidth ?? 900;
+              const first = nodes[0];
+              const zoom = 0.85;
+              instance.setViewport({
+                x: width / 2 - (first.position.x + first.width / 2) * zoom,
+                // Below the zoom buttons, which sit in the top-left corner of
+                // the same frame: on a phone the first box is wide enough to
+                // run under them.
+                y: 56 - first.position.y * zoom,
+                zoom,
+              });
+            });
+          }}
+          minZoom={0.08}
+          maxZoom={2}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          edgesFocusable={false}
+          proOptions={{ hideAttribution: true }}
+          /*
+           * The page scrolls; the chart does not steal the wheel. Zoom is on
+           * the buttons and on ctrl+wheel, which is what a reader scrolling
+           * past a tall chart expects.
+           */
+          zoomOnScroll={false}
+          panOnScroll={false}
+          preventScrolling={false}
         >
-          {Icon && <Icon className="size-3" aria-hidden="true" />}
-          {/* A step is numbered; everything else is named only. */}
-          {Icon ? kind.word : `${kind.word} ${index}`}
-        </span>
-
-        {actor && (
-          <span className={clsx('rounded-sm px-1.5 py-0.5 text-[11px] font-medium', actor[1])}>
-            {actor[0]}
-          </span>
-        )}
-      </div>
-
-      <p className="mt-1 text-sm font-medium text-gray-900 dark:text-gray-100">{node.label}</p>
-
-      {node.detail && (
-        <p className="mt-0.5 text-xs text-gray-600 dark:text-gray-400">{node.detail}</p>
-      )}
-
-      {node.to && (
-        <Link
-          to={node.to}
-          className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-brand-700 underline dark:text-brand-300"
-        >
-          {node.toLabel ?? 'Open this screen'}
-          <ArrowRight className="size-3" aria-hidden="true" />
-        </Link>
-      )}
-
-      {/*
-        A check and its answers. Each answer names the card it leads to by that
-        card's own words, so the reader never has to resolve an id — and
-        because the target is a real node in the same list, an answer can never
-        point at a step that does not exist.
-      */}
-      {node.branches?.length > 0 && (
-        <ul className="mt-2 flex flex-wrap gap-1.5">
-          {node.branches.map((branch) => {
-            const target = nodes.find((n) => n.id === branch.goto);
-            return (
-              <li
-                key={branch.label}
-                className="inline-flex items-center gap-1 rounded-sm bg-white/70 px-1.5 py-0.5 text-[11px] text-gray-700 ring-1 ring-amber-200 dark:bg-gray-900/40 dark:text-gray-200 dark:ring-amber-900"
-              >
-                <span className="font-semibold">{branch.label}</span>
-                <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
-                <span>{target?.label ?? branch.goto}</span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+          <Background variant={BackgroundVariant.Dots} gap={18} size={1} className="opacity-60" />
+          <Panel position="top-left">
+            <Zoom full={full} onToggleFull={() => setFull((v) => !v)} />
+          </Panel>
+        </ReactFlow>
+      </ReactFlowProvider>
     </div>
   );
-}
-
-export function FlowChart({ flow, className }) {
-  if (!flow?.nodes?.length) return null;
-
-  let stepNumber = 0;
 
   return (
     <figure className={clsx('not-prose', className)}>
-      {flow.title && (
-        <figcaption className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-          {flow.title}
-        </figcaption>
+      <figcaption className="manual-hide-print mb-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-gray-500 dark:text-gray-400">
+          {definition.title && (
+            <span className="font-semibold uppercase tracking-wide">{definition.title}</span>
+          )}
+          <span className="ml-2 normal-case">
+            Drag to move around it. The buttons zoom, fit the whole chart, and open it full screen.
+          </span>
+        </span>
+        <Legend />
+      </figcaption>
+
+      {full ? (
+        <div className="fixed inset-0 z-50 flex flex-col gap-2 bg-white p-3 dark:bg-gray-900">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              {definition.title}
+            </span>
+            <Legend />
+          </div>
+          {canvas}
+        </div>
+      ) : (
+        canvas
       )}
 
-      <ol className="list-none">
-        {flow.nodes.map((node, i) => {
-          if (node.kind === 'step') stepNumber += 1;
-          return (
-            <li key={node.id}>
-              {i > 0 && <Connector />}
-              <Node node={node} index={stepNumber} nodes={flow.nodes} />
-            </li>
-          );
-        })}
-      </ol>
+      {/* The paper copy. Hidden on screen; this is what a printer gets. */}
+      <FlowList flow={definition} className="hidden print:block" />
     </figure>
+  );
+}
+
+/** The key. The same words the boxes carry, so the two cannot disagree. */
+function Legend() {
+  return (
+    <ul className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {LEGEND.map((item) => (
+        <li key={item.kind} className="flex items-center gap-1 text-[11px] text-gray-600 dark:text-gray-400">
+          <span
+            className={clsx(
+              'size-2.5 shrink-0',
+              LEGEND_SWATCH[item.kind],
+              item.kind === 'decision' ? 'rotate-45' : 'rounded-sm',
+              item.kind === 'start' || item.kind === 'end' ? 'rounded-full' : '',
+            )}
+            aria-hidden="true"
+          />
+          {item.word}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Zoom, fit, and full screen. Inside the canvas, so it has its viewport. */
+function Zoom({ full, onToggleFull }) {
+  const { zoomIn, zoomOut, fitView } = useReactFlow();
+
+  const button =
+    'grid size-7 place-items-center rounded-sm border border-gray-300 bg-white text-gray-600 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700';
+
+  return (
+    <div className="flex gap-1">
+      <button type="button" className={button} onClick={() => zoomIn()} aria-label="Zoom in">
+        <Plus className="size-4" aria-hidden="true" />
+      </button>
+      <button type="button" className={button} onClick={() => zoomOut()} aria-label="Zoom out">
+        <Minus className="size-4" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className={button}
+        onClick={() => fitView({ duration: 200 })}
+        aria-label="Fit the whole chart"
+      >
+        <Scan className="size-4" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className={button}
+        onClick={onToggleFull}
+        aria-label={full ? 'Leave full screen' : 'Open the chart full screen'}
+      >
+        {full ? (
+          <Minimize2 className="size-4" aria-hidden="true" />
+        ) : (
+          <Maximize2 className="size-4" aria-hidden="true" />
+        )}
+      </button>
+    </div>
   );
 }
 
