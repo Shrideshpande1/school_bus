@@ -1,3 +1,5 @@
+import { JOURNEY } from './journey.js';
+
 /**
  * The manual's ten questions.
  *
@@ -22,6 +24,9 @@
  *   answer   paragraphs of prose
  *   steps    numbered, each optionally linking into the real screen
  *   flow     see FlowChart.jsx
+ *   journey  instead of `flow`, on the first question only: the stage-by-stage
+ *            walkthrough in SetupJourney.jsx. One entry has it, because one
+ *            question is "what do I do next" rather than "what happens"
  *   gotchas  "if it refuses, this is why"
  */
 
@@ -31,10 +36,11 @@ export const MANUAL = [
     id: 'the-order',
     question: 'I am starting from nothing. What order do I do things in?',
     summary:
-      'Seven things, in this order: campus, bus, route, crew, children, trips, then the crew’s phone.',
+      'Eight stages, in this order: campus, bus, route, people, crew on the bus, children, trips, then the day itself.',
     answer: [
-      'Everything in this product hangs off a trip, and a trip cannot exist until six other things do. The order matters: each step needs the one before it, so doing them out of order is what makes the product feel like it is refusing for no reason.',
-      'You do not have to remember this list. The Trips screen has a panel at the top called **Before the buses go** that checks all of it for every vehicle, says what is missing, and links to the screen that fixes it. Clear every red line on that panel and the day will run.',
+      'Everything in this product hangs off a trip, and a trip cannot exist until six other things do. The order matters: each stage needs the one before it, so doing them out of order is what makes the product feel like it is refusing for no reason.',
+      'Below is the whole of it, stage by stage, with the day itself at the end so you know what the people you set up are about to see. Walk it left to right and the day will run.',
+      'You do not have to hold any of it in your head afterwards. The Trips screen has a panel at the top called **Before the buses go** that re-checks all of it for every vehicle, every day, and links to the screen that fixes whatever is missing.',
     ],
     steps: [
       {
@@ -76,105 +82,17 @@ export const MANUAL = [
         text: 'The driver signs in on their phone, completes the vehicle check, and the Start trip button appears.',
       },
     ],
-    flow: {
-      title: 'From an empty school to a bus on the road',
-      nodes: [
-        { id: 'n1', kind: 'start', label: 'A school with nothing in it yet' },
-        {
-          id: 'n2',
-          kind: 'step',
-          actor: 'office',
-          label: 'Campus address, with a pin',
-          detail: 'Settings. Every route ends here, and distances are measured from it.',
-          to: '/settings',
-          toLabel: 'Settings',
-        },
-        {
-          id: 'n3',
-          kind: 'step',
-          actor: 'office',
-          label: 'A bus',
-          detail: 'Fleet number, capacity, and how it is crewed.',
-          to: '/buses',
-          toLabel: 'Buses',
-        },
-        {
-          id: 'n4',
-          kind: 'step',
-          actor: 'office',
-          label: 'A route, its stops, and the school stop',
-          to: '/routes',
-          toLabel: 'Routes & stops',
-        },
-        {
-          id: 'n5',
-          kind: 'step',
-          actor: 'office',
-          label: 'A driver — and a caretaker, unless the bus is driver-only',
-          detail: 'Each needs a staff record and, separately, a sign-in account.',
-          to: '/people',
-          toLabel: 'Staff & parents',
-        },
-        {
-          id: 'n6',
-          kind: 'step',
-          actor: 'office',
-          label: 'Put that crew on the bus',
-          detail: 'The bus’s usual crew. A trip takes its crew from here when it is made.',
-          to: '/buses',
-          toLabel: 'Buses',
-        },
-        {
-          id: 'n7',
-          kind: 'step',
-          actor: 'office',
-          label: 'Children, each with a pickup and a drop stop',
-          to: '/students',
-          toLabel: 'Students',
-        },
-        {
-          id: 'n8',
-          kind: 'decision',
-          label: 'Does every bus have a route, a crew and children?',
-          branches: [
-            { label: 'No', goto: 'n8a' },
-            { label: 'Yes', goto: 'n9' },
-          ],
-        },
-        {
-          id: 'n8a',
-          kind: 'blocked',
-          indent: true,
-          actor: 'office',
-          label: '“Before the buses go” names what is missing',
-          detail: 'One line per vehicle, each with a link to the screen that fixes it.',
-          to: '/trips',
-          toLabel: 'Trips',
-        },
-        {
-          id: 'n9',
-          kind: 'step',
-          actor: 'office',
-          label: 'Trips for the date',
-          detail: 'Created by hand, or put on the board automatically each operating day.',
-          to: '/trips',
-          toLabel: 'Trips',
-        },
-        {
-          id: 'n10',
-          kind: 'step',
-          actor: 'crew',
-          label: 'The driver signs in and completes the vehicle check',
-          to: '/crew',
-          toLabel: 'The crew screen',
-        },
-        { id: 'n11', kind: 'end', actor: 'crew', label: 'Start trip appears. The day is running.' },
-      ],
-    },
+    journey: JOURNEY,
     gotchas: [
       {
         title: 'You can do these in any order — but nothing works until all of them are done',
-        body: 'Adding children before there is a bus to put them on is allowed; the trip simply will not appear. The readiness panel is the only place that tells you which of the seven is still outstanding.',
+        body: 'Adding children before there is a bus to put them on is allowed; the trip simply will not appear. The readiness panel is the only place that tells you which stage is still outstanding.',
+        to: '/trips',
+        toLabel: 'Trips',
+      },
+      {
+        title: 'Nothing here is undone by doing it twice',
+        body: 'Every stage is safe to repeat. Saving the campus again, adding a crew that is already there, creating a morning that already exists — each one is a no-op or a reported skip, never a duplicate.',
       },
     ],
   },

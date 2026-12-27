@@ -18,6 +18,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
 import { MANUAL } from '../src/modules/manual/manualContent.js';
+import { JOURNEY } from '../src/modules/manual/journey.js';
 import { ManualPage } from '../src/modules/manual/ManualPage.jsx';
 import { router } from '../src/router/index.jsx';
 
@@ -50,7 +51,12 @@ const contentLinks = () =>
   MANUAL.flatMap((entry) => [
     ...entry.steps.filter((s) => s.to).map((s) => [`${entry.id} step`, s.to]),
     ...(entry.gotchas ?? []).filter((g) => g.to).map((g) => [`${entry.id} gotcha`, g.to]),
-    ...entry.flow.nodes.filter((n) => n.to).map((n) => [`${entry.id} node ${n.id}`, n.to]),
+    ...(entry.flow?.nodes ?? []).filter((n) => n.to).map((n) => [`${entry.id} node ${n.id}`, n.to]),
+    ...(entry.journey?.stages ?? []).flatMap((stage) => [
+      ...(stage.where ? [[`journey ${stage.id} where`, stage.where.to]] : []),
+      ...stage.steps.filter((s) => s.to).map((s) => [`journey ${stage.id} step`, s.to]),
+      ...stage.rules.filter((r) => r.to).map((r) => [`journey ${stage.id} rule`, r.to]),
+    ]),
   ]);
 
 const renderPage = () => {
@@ -63,7 +69,7 @@ const renderPage = () => {
 };
 
 describe('the manual’s content', () => {
-  it('is ten questions, each with steps and a flow', () => {
+  it('is ten questions, each with steps and something drawn', () => {
     expect(MANUAL).toHaveLength(10);
 
     for (const entry of MANUAL) {
@@ -71,7 +77,11 @@ describe('the manual’s content', () => {
       expect(entry.summary, `${entry.id} has a summary`).toBeTruthy();
       expect(entry.answer.length, `${entry.id} has prose`).toBeGreaterThan(0);
       expect(entry.steps.length, `${entry.id} has steps`).toBeGreaterThan(0);
-      expect(entry.flow.nodes.length, `${entry.id} has a flow`).toBeGreaterThan(0);
+      // One question is walked rather than read, and carries a journey in
+      // place of a chart. Exactly one of the two, never neither.
+      const drawn = (entry.flow?.nodes?.length ?? 0) + (entry.journey?.stages?.length ?? 0);
+      expect(drawn, `${entry.id} draws something`).toBeGreaterThan(0);
+      expect(Boolean(entry.flow) && Boolean(entry.journey), `${entry.id} has only one`).toBe(false);
     }
   });
 
@@ -104,7 +114,7 @@ describe('the manual’s content', () => {
   });
 
   it('never sends a branch to a step that is not in the same flow', () => {
-    for (const entry of MANUAL) {
+    for (const entry of MANUAL.filter((e) => e.flow)) {
       const ids = new Set(entry.flow.nodes.map((node) => node.id));
 
       for (const node of entry.flow.nodes) {
@@ -119,11 +129,106 @@ describe('the manual’s content', () => {
   });
 
   it('gives every decision at least two answers', () => {
-    for (const entry of MANUAL) {
+    for (const entry of MANUAL.filter((e) => e.flow)) {
       for (const node of entry.flow.nodes.filter((n) => n.kind === 'decision')) {
         expect(node.branches?.length ?? 0, `${entry.id} ${node.id}`).toBeGreaterThanOrEqual(2);
       }
     }
+  });
+});
+
+/*
+ * The journey is the first question, and the one somebody opens when they are
+ * lost. It has to be complete in a way prose does not: a stage with no
+ * finishing test leaves a reader unsure whether to move on, which is the exact
+ * failure it was written to prevent.
+ */
+describe('the setup journey', () => {
+  it('gives every stage its steps, its rules and a finishing test', () => {
+    expect(JOURNEY.stages.length).toBeGreaterThan(1);
+
+    for (const stage of JOURNEY.stages) {
+      expect(stage.short, `${stage.id} has a short name`).toBeTruthy();
+      expect(stage.title, `${stage.id} has a title`).toBeTruthy();
+      expect(stage.why, `${stage.id} says why it exists`).toBeTruthy();
+      expect(stage.steps.length, `${stage.id} has steps`).toBeGreaterThan(0);
+      expect(stage.rules.length, `${stage.id} has rules`).toBeGreaterThan(0);
+      expect(stage.done, `${stage.id} says how to tell it is finished`).toBeTruthy();
+    }
+  });
+
+  it('marks every stage but the last as compulsory, and names the consequence', () => {
+    for (const stage of JOURNEY.stages.filter((s) => s.required)) {
+      expect(stage.skip, `${stage.id} says what breaks if it is skipped`).toBeTruthy();
+    }
+  });
+
+  it('uses each stage id once', () => {
+    const ids = JOURNEY.stages.map((stage) => stage.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('writes every rule as either a must or a what-if', () => {
+    for (const stage of JOURNEY.stages) {
+      for (const rule of stage.rules) {
+        if (rule.kind === 'must') expect(rule.text).toBeTruthy();
+        else {
+          expect(rule.kind, `${stage.id} rule kind`).toBe('whatif');
+          expect(rule.q && rule.a, `${stage.id} what-if has a question and an answer`).toBeTruthy();
+        }
+      }
+    }
+  });
+
+  /*
+   * Stage names are addressed by position, not by text. Two of them contain
+   * the word "bus", which is the sort of thing that makes a by-name query pass
+   * today and match two elements the day somebody adds a ninth stage.
+   */
+  const openJourney = async () => {
+    const user = renderPage();
+    await user.click(
+      screen.getByRole('button', { name: new RegExp(MANUAL[0].question.slice(0, 24), 'i') }),
+    );
+    return { user, tabs: () => screen.getAllByRole('tab') };
+  };
+
+  it('opens the first stage, and walks to the next one', async () => {
+    const { user, tabs } = await openJourney();
+    const [first, second] = JOURNEY.stages;
+
+    expect(tabs()).toHaveLength(JOURNEY.stages.length);
+    expect(tabs()[0]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText(first.done)).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: new RegExp(`Next: ${second.short}`, 'i') }));
+
+    expect(tabs()[1]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText(second.done)).toBeVisible();
+  });
+
+  it('opens a stage pressed out of order', async () => {
+    const { user, tabs } = await openJourney();
+
+    const at = JOURNEY.stages.findIndex((stage) => stage.id === 'trips');
+    const trips = JOURNEY.stages[at];
+    await user.click(tabs()[at]);
+
+    expect(tabs()[at]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText(trips.title)).toBeVisible();
+    expect(screen.getByText(trips.skip)).toBeVisible();
+    expect(screen.getByText(trips.steps[1].label)).toBeVisible();
+  });
+
+  it('walks the stages with the arrow keys', async () => {
+    const { user, tabs } = await openJourney();
+
+    tabs()[0].focus();
+    await user.keyboard('{ArrowRight}');
+    expect(tabs()[1]).toHaveAttribute('aria-selected', 'true');
+
+    await user.keyboard('{End}');
+    expect(tabs()[JOURNEY.stages.length - 1]).toHaveAttribute('aria-selected', 'true');
   });
 });
 
@@ -149,12 +254,11 @@ describe('the manual page', () => {
       name: new RegExp(first.question.slice(0, 24), 'i'),
     });
     expect(heading).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByText(first.flow.nodes[0].label)).not.toBeVisible();
+    expect(screen.getByText(first.steps[0].text)).not.toBeVisible();
 
     await user.click(heading);
 
     expect(heading).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText(first.flow.nodes[0].label)).toBeVisible();
     expect(screen.getByText(first.steps[0].text)).toBeVisible();
   });
 

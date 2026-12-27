@@ -125,7 +125,7 @@ read-only reference; update `docs/` instead.
 | `components/ui/` | the shared component kit |
 | `components/map/` | `MapView` provider abstraction |
 | `modules/orgchart/` | the organisation canvas: React Flow + dagre, branches opening in place, with a drawer and per-node actions |
-| `modules/manual/` | the in-app manual: ten questions, their steps and their flowcharts. `manualContent.js` is content and nothing else; `FlowChart.jsx` draws a flow with no graph library |
+| `modules/manual/` | the in-app manual: ten questions, their steps and their flowcharts, plus the stage-by-stage setup journey the first question opens. `manualContent.js` and `journey.js` are content and nothing else; `FlowChart.jsx` and `SetupJourney.jsx` draw them, with no graph library |
 | `layouts/` | Admin, Crew, Parent, Public shells |
 | `modules/` | feature folders |
 | `hooks/` `store/` `router/` `utils/` | as named |

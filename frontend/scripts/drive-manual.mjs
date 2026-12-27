@@ -51,6 +51,47 @@ async function signIn(page, email, password = 'Demo-Password-2026') {
   check(questions === 10, `ten questions listed (found ${questions})`);
   await page.screenshot({ path: `${OUT}/manual-closed.png`, fullPage: false });
 
+  /*
+   * Question one is the setup journey, and it is the reason somebody opens
+   * this page at all. Check it opens, walks, and that pressing a stage out of
+   * order works — a reader who has already done four of them will.
+   */
+  await page.getByRole('button', { name: /I am starting from nothing/i }).click();
+  await page.waitForTimeout(500);
+  const stages = page.getByRole('tab');
+  const stageCount = await stages.count();
+  check(stageCount === 8, `the journey has eight stages (found ${stageCount})`);
+  check(
+    (await stages.nth(0).getAttribute('aria-selected')) === 'true',
+    'the first stage opens by default',
+  );
+  check(await page.getByText('Do this, in this order').isVisible(), 'the stage shows its steps');
+  check(
+    await page.getByText('You have finished this stage when').isVisible(),
+    'the stage says how to tell it is finished',
+  );
+  await page.screenshot({ path: `${OUT}/journey-stage-1.png`, fullPage: true });
+
+  await page.getByRole('button', { name: /^Next: Bus$/i }).click();
+  await page.waitForTimeout(300);
+  check(
+    (await stages.nth(1).getAttribute('aria-selected')) === 'true',
+    'Next walks to the following stage',
+  );
+  check(
+    await page.getByText('If you skip this stage').isVisible(),
+    'the stage names what breaks if it is skipped',
+  );
+  await page.screenshot({ path: `${OUT}/journey-stage-2.png`, fullPage: true });
+
+  await stages.nth(6).click();
+  await page.waitForTimeout(300);
+  check(
+    (await stages.nth(6).getAttribute('aria-selected')) === 'true',
+    'a stage can be opened out of order',
+  );
+  await page.screenshot({ path: `${OUT}/journey-stage-7.png`, fullPage: true });
+
   await page.getByRole('button', { name: /How do I create a trip/i }).click();
   await page.waitForTimeout(400);
   check(await page.getByText('Creating a day of trips').isVisible(), 'flowchart renders when opened');

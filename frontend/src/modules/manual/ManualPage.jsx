@@ -5,6 +5,7 @@ import { ArrowRight, ChevronDown, Printer } from 'lucide-react';
 
 import { MANUAL } from './manualContent.js';
 import { FlowChart } from './FlowChart.jsx';
+import { SetupJourney } from './SetupJourney.jsx';
 import {
   Button,
   Card,
@@ -50,7 +51,16 @@ const haystack = (entry) =>
     ...entry.answer,
     ...entry.steps.map((s) => s.text),
     ...(entry.gotchas ?? []).flatMap((g) => [g.title, g.body]),
-    ...entry.flow.nodes.map((n) => `${n.label} ${n.detail ?? ''}`),
+    ...(entry.flow?.nodes ?? []).map((n) => `${n.label} ${n.detail ?? ''}`),
+    ...(entry.journey?.stages ?? []).flatMap((stage) => [
+      stage.title,
+      stage.short,
+      stage.why,
+      stage.done,
+      stage.skip ?? '',
+      ...stage.steps.map((s) => `${s.label} ${s.detail ?? ''}`),
+      ...stage.rules.map((r) => r.text ?? `${r.q} ${r.a}`),
+    ]),
   ]
     .join(' ')
     .toLowerCase();
@@ -199,87 +209,38 @@ export function ManualPage() {
                   </h2>
 
                   {/*
-                    Always rendered. `hidden` is what the print stylesheet
-                    overrides to put all ten on paper, and what lets the
-                    browser's own find-in-page reach a closed answer.
+                    Always rendered, and closed with `hidden` rather than
+                    unmounted, so the DOM does not churn as somebody opens and
+                    shuts ten sections. What puts all ten on paper is the
+                    `beforeprint` handler above, not this.
                   */}
                   <CardBody id={`manual-${entry.id}`} hidden={!isOpen} className="manual-body">
-                    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-                      <div className="space-y-4">
-                        {entry.answer.map((paragraph) => (
-                          <p
-                            key={paragraph.slice(0, 32)}
-                            className="text-sm leading-relaxed text-gray-700 dark:text-gray-300"
-                          >
-                            {emphasise(paragraph)}
-                          </p>
-                        ))}
-
-                        <div>
-                          <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                            Step by step
-                          </h3>
-                          <ol className="space-y-1.5">
-                            {entry.steps.map((step, i) => (
-                              <li key={step.text} className="flex gap-2.5 text-sm">
-                                <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-gray-100 text-[11px] font-semibold text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-                                  {i + 1}
-                                </span>
-                                <span className="min-w-0 text-gray-700 dark:text-gray-300">
-                                  {step.text}
-                                  {step.to && (
-                                    <>
-                                      {' '}
-                                      <Link
-                                        to={step.to}
-                                        className="inline-flex items-center gap-0.5 font-medium text-brand-700 underline dark:text-brand-300"
-                                      >
-                                        {step.toLabel ?? 'Open'}
-                                        <ArrowRight className="size-3" aria-hidden="true" />
-                                      </Link>
-                                    </>
-                                  )}
-                                </span>
-                              </li>
-                            ))}
-                          </ol>
+                    {/*
+                      Two shapes, because the two kinds of answer are read
+                      differently. A flowchart is a column and sits beside the
+                      prose. A journey is walked left to right, needs the full
+                      width, and comes straight after the overview it expands —
+                      with the refusals left at the foot, where somebody who
+                      has already walked it will look.
+                    */}
+                    {entry.journey ? (
+                      <div className="space-y-5">
+                        <Prose answer={entry.answer} />
+                        <Steps steps={entry.steps} title="The whole order, at a glance" />
+                        <SetupJourney journey={entry.journey} />
+                        <Gotchas gotchas={entry.gotchas} />
+                      </div>
+                    ) : (
+                      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+                        <div className="space-y-4">
+                          <Prose answer={entry.answer} />
+                          <Steps steps={entry.steps} />
+                          <Gotchas gotchas={entry.gotchas} />
                         </div>
 
-                        {entry.gotchas?.length > 0 && (
-                          <div>
-                            <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                              If it refuses, this is why
-                            </h3>
-                            <ul className="space-y-2">
-                              {entry.gotchas.map((gotcha) => (
-                                <li
-                                  key={gotcha.title}
-                                  className="rounded-card border-l-4 border-amber-300 bg-status-warn-bg px-3 py-2 dark:border-amber-800 dark:bg-status-warn-bg-dk"
-                                >
-                                  <p className="text-sm font-medium text-amber-900 dark:text-amber-100">
-                                    {gotcha.title}
-                                  </p>
-                                  <p className="mt-0.5 text-xs text-amber-900/80 dark:text-amber-100/80">
-                                    {gotcha.body}
-                                  </p>
-                                  {gotcha.to && (
-                                    <Link
-                                      to={gotcha.to}
-                                      className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-brand-700 underline dark:text-brand-300"
-                                    >
-                                      {gotcha.toLabel ?? 'Open'}
-                                      <ArrowRight className="size-3" aria-hidden="true" />
-                                    </Link>
-                                  )}
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
+                        <FlowChart flow={entry.flow} />
                       </div>
-
-                      <FlowChart flow={entry.flow} />
-                    </div>
+                    )}
                   </CardBody>
                 </Card>
               </li>
@@ -292,6 +253,90 @@ export function ManualPage() {
         Something here no longer matches the product? That is a bug in the manual — say so, and it
         gets fixed here rather than explained away.
       </p>
+    </div>
+  );
+}
+
+/** The written answer. Wrapped, so its own spacing does not follow the layout. */
+function Prose({ answer }) {
+  return (
+    <div className="space-y-3">
+      {answer.map((paragraph) => (
+        <p
+          key={paragraph.slice(0, 32)}
+          className="text-sm leading-relaxed text-gray-700 dark:text-gray-300"
+        >
+          {emphasise(paragraph)}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** The numbered clicks, each linking into the screen it happens on. */
+function Steps({ steps, title = 'Step by step' }) {
+  return (
+    <div>
+      <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        {title}
+      </h3>
+      <ol className="space-y-1.5">
+        {steps.map((step, i) => (
+          <li key={step.text} className="flex gap-2.5 text-sm">
+            <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-gray-100 text-[11px] font-semibold text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+              {i + 1}
+            </span>
+            <span className="min-w-0 text-gray-700 dark:text-gray-300">
+              {step.text}
+              {step.to && (
+                <>
+                  {' '}
+                  <Link
+                    to={step.to}
+                    className="inline-flex items-center gap-0.5 font-medium text-brand-700 underline dark:text-brand-300"
+                  >
+                    {step.toLabel ?? 'Open'}
+                    <ArrowRight className="size-3" aria-hidden="true" />
+                  </Link>
+                </>
+              )}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** The refusals that are easiest to misread. */
+function Gotchas({ gotchas }) {
+  if (!gotchas?.length) return null;
+
+  return (
+    <div>
+      <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        If it refuses, this is why
+      </h3>
+      <ul className="space-y-2">
+        {gotchas.map((gotcha) => (
+          <li
+            key={gotcha.title}
+            className="rounded-card border-l-4 border-amber-300 bg-status-warn-bg px-3 py-2 dark:border-amber-800 dark:bg-status-warn-bg-dk"
+          >
+            <p className="text-sm font-medium text-amber-900 dark:text-amber-100">{gotcha.title}</p>
+            <p className="mt-0.5 text-xs text-amber-900/80 dark:text-amber-100/80">{gotcha.body}</p>
+            {gotcha.to && (
+              <Link
+                to={gotcha.to}
+                className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-brand-700 underline dark:text-brand-300"
+              >
+                {gotcha.toLabel ?? 'Open'}
+                <ArrowRight className="size-3" aria-hidden="true" />
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
