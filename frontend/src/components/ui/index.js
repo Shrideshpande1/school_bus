@@ -5,7 +5,7 @@
  * component can be reorganised without touching every screen that uses it.
  */
 export { Button, IconButton, ActionIcon } from './Button.jsx';
-export { Field, Input, Select, Textarea, Checkbox } from './Field.jsx';
+export { Field, Input, PasswordInput, Select, Textarea, Checkbox } from './Field.jsx';
 export {
   Spinner,
   LoadingState,
@@ -17,6 +17,8 @@ export {
   STATUS_MAP,
 } from './Feedback.jsx';
 export { Card, CardHeader, CardBody, CardFooter, StatCard, DescriptionItem, PageHeader } from './Card.jsx';
+export { AddressFields } from './AddressFields.jsx';
+export { addressPayload, addressFromApi } from './addressValue.js';
 export { Modal, ConfirmDialog } from './Modal.jsx';
 export { Drawer } from './Drawer.jsx';
 export { DataTable, Pagination, NameCell, IdCell, RowActions } from './DataTable.jsx';

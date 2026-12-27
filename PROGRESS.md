@@ -7,7 +7,7 @@ boundary. See `CLAUDE.md` for the coding contract and `docs/` for domain detail.
 tracking (context-pack Phases 1–4), complete and verified in a browser.
 Deferred work is listed at the bottom.
 
-**358 tests** — 332 backend, 26 frontend — plus eight Playwright drivers that
+**1,213 tests** — 1,118 backend, 95 frontend — plus eight Playwright drivers that
 walk the live application in a real browser. `npm run verify` for the suites;
 `npm run drive*` for the drivers, which need the stack up and seeded.
 
@@ -27,6 +27,7 @@ walk the live application in a real browser. `npm run verify` for the suites;
 | M9.2 — Drawers, table controls, density | ✅ Done |
 | M9.3 — Trips, devices, the top-nav shell | ✅ Done |
 | M9.4 — Deviations and school settings | ✅ Done |
+| M23 — Ask: a conversational layer over the CRM | ✅ Done |
 
 Legend: ⬜ not started · 🟡 in progress · ✅ done
 
@@ -2518,6 +2519,108 @@ question. A safety answer is never worth hiding behind a role.
 Seeded as `VAN-009` with `vikram.salunkhe@xyzschool.test`, so the flow is
 demonstrated rather than described, and the simulator and the story seeder fall
 back to the driver where there is no caretaker to borrow.
+
+---
+
+## M23 — Ask: a conversational layer over the CRM
+
+**The problem was never missing information. It was the length of the path to
+it.** To learn which bus a child is on, who drives it, and what that driver's
+number is, an administrator opened the organisation chart, found the child,
+read their assignment, navigated to the bus, then to the driver. Three screens
+and a mental join, across a product with 136 delivered capabilities spread over
+twenty-four frontend modules. Every one of those facts was already one API call
+away from each other; nothing joined them in one question.
+
+So: one box in the shell, Ctrl-K from anywhere, read-only.
+
+**The constraint decided the architecture, and it was arithmetic rather than
+taste.** Google cut the Gemini free tier in April 2026. A flash model now reads
+at roughly ten calls a minute and a couple of hundred a *day*, set per project,
+with some projects seeing far less. A conventional tool-calling assistant spends
+two calls per question — one to choose the tool, one to narrate the result —
+which is about 125 questions a day for the entire deployment, across every
+tenant. One busy office exhausts that before lunch.
+
+A chatbot built the obvious way would therefore have been a feature that stops
+working by eleven o'clock on the day somebody discovers it. So the model is not
+the engine. A deterministic resolver sits in front of it: twenty-two question
+shapes matched on the sentence, each naming a tool and a template, answered in
+about five milliseconds for nothing. Twenty-seven of twenty-eight real phrasings
+tried during the build were answered with zero model calls. The one that was
+not — *"why did the bus not come this morning and what should I tell the
+parent"* — is exactly the kind that should cost something.
+
+**Nineteen tools, and not one of them touches a collection.** Each wraps a
+service that already existed, called with `contextFrom(req)`. That is the whole
+safety argument: the tenant boundary, the relationship scope and every
+permission are enforced in `tenantRepository.scope()` exactly where they are
+enforced for a screen, because this feature added no new data access at all.
+There is no query written anywhere under `services/assistant/`. The alternative
+everybody reaches for first — letting the model write a MongoDB filter — steps
+over `scope()` entirely, and one hallucinated clause reads another school's
+children.
+
+**The declaration set is the security boundary, not the refusal.** A tool whose
+permission the asker does not hold is never described to the model. That is
+strictly stronger than refusing the call afterwards: the model cannot be talked
+into asking for a capability it was never told exists, which is what makes an
+instruction injected into a student's notes field unable to name one. The
+returned call is validated against the same list on the way back, because a
+boundary enforced in one direction is one you are trusting the other side to
+respect. Tested from both ends.
+
+**No child's phone number reaches Google.** Contact fields in a tool result are
+swapped for opaque tokens before the payload leaves and substituted back after
+the model has written its sentence. Names are not tokenised, and that is a
+decision rather than an oversight: they are load-bearing — *"which bus is Aarav
+on"* cannot be answered by a model that cannot read "Aarav" — and the audience
+for this milestone can already read every one of those records on a screen. The
+fields that add nothing to the model's reasoning and everything to the harm of a
+leak are the ones withheld.
+
+**Two things the build found that the plan had only guessed at.**
+
+The first was `gemini-2.5-flash`, the obvious model to name and the one every
+example uses. It answers 404 to a new key: *"no longer available to new users"*.
+The model name was already an environment variable rather than a constant, for
+exactly this reason, so the fix was one line in `.env` instead of a redeploy —
+but the default in `env.js` had been wrong, and a plan that had not anticipated
+it would have shipped a feature that was broken on arrival for every new
+deployment. It now carries the `curl` that lists what a key actually serves.
+
+The second was in our own wiring. The shell mounts the trigger button three
+times — the rail, the small-screen header, and a hidden one for the narrow rail
+— and the first version put the Ctrl-K listener inside the button. Three
+listeners, so the shortcut opened three stacked dialogs and Escape closed one of
+them. The state and the shortcut now live in an `AskProvider` above all three,
+which is the only place a shortcut can be registered once.
+
+**Degrading is a 200, not an error.** With no key, or with the day's budget
+spent, the endpoint still answers everything the resolver knows and says which
+mode it is in. `ASSISTANT_UNAVAILABLE` and `ASSISTANT_QUOTA_EXHAUSTED` map to
+200 in `ERROR_STATUS` deliberately: the assistant answered, it simply answered
+without the model, and a 503 would make the one path that costs nothing look
+like an outage. The budget counter **fails closed** when Redis is unreachable,
+which is the opposite of what `rateLimit.js` does and deliberately so — failing
+open there briefly unthrottles our own CPU, while failing open here spends a
+rationed external resource with no way to stop it.
+
+The test suite never calls Google. `tests/setup.js` deletes `GEMINI_API_KEY`
+after loading `.env`, so a developer with a real key does not spend the
+deployment's daily budget on every run, and the suite does not depend on a third
+party being up. That also means the no-model path — the one a deployment without
+a key actually runs — is the one under test.
+
+77 tests: 44 on the resolver with no network and no database, 18 written as
+attacks against the tenant and permission boundaries, and 15 on the templates —
+every one of those last a sentence the first version got wrong against real
+seeded data, found by running the thing rather than by reading it.
+
+Not built, deliberately: any write tool. The assistant cannot create a trip
+because no function exists that would, and that is the enforcement rather than a
+convention. `ROADMAP.md` carries the rest — navigation, proactive alerts, a
+parent assistant, crew voice, and confirmed writes last.
 
 ---
 

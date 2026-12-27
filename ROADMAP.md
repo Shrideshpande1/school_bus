@@ -22,15 +22,15 @@ IDs are stable. `BUGS.md` rows and commit messages cite them.
 | Area | ✅ done | 🟡 partial | ⬜ pending | ⛔ deferred |
 |---|---|---|---|---|
 | System Admin | 24 | — | — | 2 |
-| School Admin | 31 | — | — | 1 |
-| Transport Manager | 8 | — | — | — |
+| School Admin | 32 | — | — | 1 |
+| Transport Manager | 9 | — | — | — |
 | Contractor | 7 | — | 1 | — |
 | Driver | 9 | — | — | — |
 | Caretaker | 11 | — | — | — |
 | Teacher | 7 | — | — | — |
 | Parent | 12 | — | — | 1 |
-| Platform and infrastructure | 27 | — | — | 2 |
-| **Total** | **136** | **0** | **1** | **6** |
+| Platform and infrastructure | 28 | — | — | 2 |
+| **Total** | **139** | **0** | **1** | **6** |
 
 Milestones M0–M9.6 are delivered and recorded in `PROGRESS.md`. Each row below carries
 the milestone that will close it.
@@ -162,6 +162,7 @@ Incidents/emergencies · Reports · Documents*
 | SC-29 | School organisation chart | ✅ | The same endpoint with a school in context: school → administrators, contractors, school-owned fleet, classes, class teachers and routes → buses → crew, usual route, devices and riders → classes → sections and each child → their parents and the bus they hold a seat on. Drawn as a canvas rather than a list — branches open in place, beside what is already there — and every node carries its own actions, so the whole school is built and edited from it; the deep branches load on demand through `GET /org-chart/nodes/:group/:id/children`, two levels at a time. The administrator's landing page · M16 |
 | SC-30 | **Query and complaint inbox** | ✅ | Queries · Routed by the recipient the parent named, assignable, answerable, closable, oldest-open-first. The SLA clock is frozen at `dueAt` when the parent pressed send. Safety ones are retained — the schema refuses to delete them and re-filing cannot lift the flag · M18 |
 | SC-32 | **Buy, renew and pay from our own screen** | ✅ | Billing is no longer a statement with nothing to press · Four tabs: the plan, the catalogue priced by the server, where each request has got to, and what we owe with a form to record the transfer against it. The trial starts itself — one per school, ever, checked against the whole history rather than against what is live · `npm run drive:sale` · M22 |
+| SC-33 | **Ask, instead of navigating to it** | ✅ | One box in the shell, Ctrl-K from anywhere, answering about students, buses, crew, routes, trips, attendance, safety and billing. Nineteen tools, each wrapping a service that already existed, so no new data access was written for it and the tenant boundary is `tenantRepository.scope()` as it is everywhere else. A deterministic resolver answers most questions with **no model call at all** — Google's free tier is a couple of hundred a day for the whole deployment, so a conventional two-call assistant would be exhausted by one office before lunch. Read-only: there is no write tool in the catalogue, which is the enforcement rather than a convention · 77 tests · M23 |
 | SC-31 | **Timetable oversight** | ✅ | The office publishes or corrects any class's week from the same screen the teacher uses; `classScopeFor` returns null for an administrator, so the narrowing that binds a teacher does not bind them · 3 tests · M17 |
 
 ---
@@ -181,6 +182,7 @@ No section in `PRODUCT.md` — scope is defined by its permission bundle in
 | TM-06 | People — read and update, no account creation | ✅ | Confirmed. All three create affordances on `PeoplePage` are gated — `can(permissions.create)`, `can(P.CLASS_CREATE)`, `can(P.USER_CREATE)` — and a transport manager holds none of `user.create`, `student.create`, `parent.create`, `class.create`, `driver.create`, `caretaker.create` or `teacher.create`. The server refuses regardless; the UI simply does not offer what it would refuse · M9, verified M12 |
 | TM-07 | Reports | ✅ | The same screen, same permission. A transport manager opens the product for today's trips; this is where last month's go · M12 (`SC-18`) |
 | TM-08 | Incidents and deviations | ✅ | Both halves enforced now. The four `incident.*` permissions were in four role bundles since M1 and referenced by no route; `/incidents` reads all four, and the split is honoured — the crew report, the office triages, and nobody signs off their own · M21 |
+| TM-09 | **The assistant, on the transport desk** | ✅ | Same box, narrowed by the same permissions — a transport manager holds no `audit.view`, so the tools behind it are declared to the model without the ones they could not run. A tool the asker cannot use is never described to the model at all, rather than refused afterwards · M23 |
 
 ---
 
@@ -314,6 +316,7 @@ Announcements · Complaints · Contact · Transport history*
 | PL-27 | **File storage and upload** | ✅ | `services/storage` · disk in development, object storage in production, chosen at startup — the app refuses to boot on disk in production. Random tenant-prefixed keys with no extension, MIME **and** extension allowlisted, 15MB cap, a scan state that gates serving, and signed links that name their holder. The key never reaches a client · 33 tests · M19 |
 | PL-28 | Relationship scoping as one seam, not per service | ✅ | `services/scopeService.js` declares the whole policy in one table; `resolveTenant` resolves it once per request and `TenantRepository.scope` applies it beside `schoolId`. **Default-deny**: a collection with no declared path to the principal returns nothing. Writes are stamped, so read scoping cannot be escaped by creating · M15 |
 | PL-29 | A graph component | ✅ | `modules/orgchart/` — a React Flow canvas, lazy-loaded into its own chunk and laid out left to right by dagre. It opens at the school and only ever grows: opening a node adds its children beside it and frames the new branch, so the context stays on screen and there is nothing to come back from. Clicking a node opens a right-hand drawer carrying its details and a permission-filtered action list (`nodeActions.js`, a sibling of `nodeStyles.js`) that opens the same forms the list screens use. A search box finds any record — a child by name or admission number, a family by either parent's name or email, a bus, a teacher, a route, a stop, a device — and opens the way to it, showing the chain to each result, with recent searches, and a filter that cascades: a kind, then whatever narrows it — class and section for a child, the firm for a bus or a driver, the route for a stop — then the records themselves, so picking a name out of a register opens the chain to it and rings it. Resting on a node shows where it sits, its own fields and what is underneath, contact numbers included, in a card that can be reached, scrolled, filtered and copied from. A line pulled from a node's handle onto another re-parents it, against a closed table of pairs and never without confirming · M16 |
+| PL-30 | **A language model behind an optional key** | ✅ | `services/llm/geminiClient.js` is the only file that talks to Google — no SDK, two `fetch` calls, key in `x-goog-api-key` rather than the query string so it cannot reach a proxy log. Optional on the same terms as Google sign-in and VAPID: with no key the application boots and the resolver still answers. A Redis budget counts model calls per day and per school and **fails closed** when Redis is unreachable, which is the opposite of `rateLimit.js` and deliberately so — failing open there briefly unthrottles our own CPU, failing open here spends a rationed external resource with no way to stop it. Contact details are tokenised out of every payload before it leaves and substituted back after, so no phone number for a child, parent or crew member is ever sent · M23 |
 
 ---
 

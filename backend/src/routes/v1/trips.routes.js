@@ -53,6 +53,21 @@ router.get(
  * identifier — a driver sitting in a bus should not have to find their own trip
  * in a list.
  */
+/**
+ * Can the fleet run today, and if not, what is missing?
+ *
+ * Asked before anything is created. Every blocker names the screen that fixes
+ * it, so the answer to "why is there no trip" is never "look around".
+ */
+router.get(
+  '/trips/readiness',
+  authorize(P.TRIP_VIEW),
+  validate({ query: z.object({ serviceDate: serviceDate.optional() }) }),
+  asyncHandler(async (req, res) =>
+    ok(res, await tripService.dayReadiness(contextFrom(req), { serviceDate: req.query.serviceDate })),
+  ),
+);
+
 router.get(
   '/trips/mine',
   authorize(P.TRIP_VIEW),
@@ -119,6 +134,33 @@ router.post(
       await tripService.createTrip(contextFrom(req), body, { req, allowOnHoliday }),
     );
   }),
+);
+
+/**
+ * Set or change the crew on a trip that has not started.
+ *
+ * The repair for a day assembled in the wrong order. One trip exists per bus
+ * per day per direction, so an uncrewed one could not be replaced — the office
+ * had a scheduled run nobody could work and no way to fix it.
+ */
+router.patch(
+  '/trips/:tripId/crew',
+  writeLimiter,
+  authorize(P.TRIP_CREATE),
+  validate({
+    params: tripIdParam,
+    body: z
+      .object({
+        driverId: objectId.optional(),
+        caretakerId: objectId.nullable().optional(),
+      })
+      .refine((b) => b.driverId || b.caretakerId !== undefined, {
+        message: 'Name a driver, a caretaker, or both.',
+      }),
+  }),
+  asyncHandler(async (req, res) =>
+    ok(res, await tripService.assignCrew(contextFrom(req), req.params.tripId, req.body, { req })),
+  ),
 );
 
 router.post(

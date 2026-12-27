@@ -8,7 +8,17 @@ import { users as usersApi, students as studentsApi } from '../../api/resources.
 import { useMutation, useDebounced } from '../../hooks/useResource.js';
 import { addToast } from '../../store/uiSlice.js';
 import { ROLE_LABELS } from '../../constants/roles.js';
-import { Alert, Badge, Button, Drawer, Input, Select } from '../../components/ui/index.js';
+import {
+  AddressFields,
+  addressFromApi,
+  addressPayload,
+  Alert,
+  Badge,
+  Button,
+  Drawer,
+  Input,
+  Select,
+} from '../../components/ui/index.js';
 
 /**
  * Create or edit a sign-in account.
@@ -59,6 +69,34 @@ export function AccountFormModal({
     () => account?.childStudentIds?.map(String) ?? [],
   );
 
+  /*
+   * The home address, which the list this form was opened from does not
+   * carry — a hundred rows have no business holding a hundred addresses, so
+   * the single read fetches it. Until it arrives the field stays empty, and
+   * `loadedAddress` is what stops an empty field being saved over a real
+   * address: nothing is sent for the address at all until it has been read.
+   */
+  const [address, setAddress] = useState({});
+  const [loadedAddress, setLoadedAddress] = useState(!isEdit);
+
+  useEffect(() => {
+    if (!isEdit) return;
+    let live = true;
+
+    usersApi
+      .get(account._id)
+      .then((full) => {
+        if (!live) return;
+        setAddress(addressFromApi(full?.address));
+        setLoadedAddress(true);
+      })
+      .catch(() => live && setLoadedAddress(false));
+
+    return () => {
+      live = false;
+    };
+  }, [isEdit, account?._id]);
+
   const {
     register,
     handleSubmit,
@@ -83,6 +121,7 @@ export function AccountFormModal({
       ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '')),
       ...(staffId ? { staffId } : {}),
       ...(role === 'PARENT' ? { childStudentIds: childIds } : {}),
+      ...(loadedAddress ? { address: addressPayload(address) } : {}),
     };
 
     // The role is fixed once an account exists; changing it is a separate,
@@ -167,6 +206,23 @@ export function AccountFormModal({
         />
 
         <Input label="Phone" type="tel" error={errors.phone?.message} {...register('phone')} />
+
+        {/*
+          Where they live. For a parent this is the child's home too: a child
+          with no address of their own inherits this one, which is what lets
+          the office see which stop is actually nearest to them.
+        */}
+        <AddressFields
+          label="Address"
+          hint={
+            role === 'PARENT'
+              ? 'Used as the home address of any linked child who has none of their own.'
+              : 'Optional. Kept for contact and for working out who is near which route.'
+          }
+          value={address}
+          onChange={setAddress}
+          disabled={isEdit && !loadedAddress}
+        />
 
         {role === 'PARENT' && <ChildPicker value={childIds} onChange={setChildIds} />}
 

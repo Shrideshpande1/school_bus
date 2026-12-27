@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Plus, Bus as BusIcon, Pencil, History, Upload } from 'lucide-react';
 
-import { students as studentsApi, classes as classesApi } from '../../api/resources.js';
-import { useList, useDebounced } from '../../hooks/useResource.js';
+import {
+  students as studentsApi,
+  classes as classesApi,
+  assignments as assignmentsApi,
+} from '../../api/resources.js';
+import { useList, useRecord, useDebounced } from '../../hooks/useResource.js';
 import { usePermission } from '../../hooks/useAuth.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
 import {
@@ -147,6 +151,8 @@ export function StudentsPage() {
 
   return (
     <div className="space-y-3">
+      {can(P.ASSIGNMENT_VIEW) && <StopDistances />}
+
       <DataTable
         columns={columns}
         items={items}
@@ -255,5 +261,64 @@ export function StudentsPage() {
   );
 }
 
+
+/**
+ * Children sitting a long way from the stop they were given.
+ *
+ * Nothing else in the product ever revisits an assignment. It is made once,
+ * by somebody reading a list of stop names, and from then on it is simply
+ * what happens every morning — so a child put two kilometres from home stays
+ * there until a parent complains. This is the one place that asks the
+ * question, and it asks it of the whole school at once.
+ *
+ * Children with no address are named beside them rather than left out: an
+ * empty address is the reason the rest cannot be checked.
+ */
+function StopDistances() {
+  const fetch = useCallback(() => assignmentsApi.stopDistances(), []);
+  const { data, error } = useRecord(fetch, 'stop-distances');
+
+  // Quiet on failure: this is a hint about the list below, not the list.
+  if (error || !data) return null;
+  if (data.far.length === 0 && data.unlocated.length === 0) return null;
+
+  const km = (metres) =>
+    metres < 1000 ? `${metres} m` : `${(metres / 1000).toFixed(1)} km`;
+
+  return (
+    <div className="space-y-2">
+      {data.far.length > 0 && (
+        <Alert
+          variant="warning"
+          title={`${data.far.length} child${data.far.length === 1 ? '' : 'ren'} far from their stop`}
+        >
+          <p>
+            Further than {km(data.farMeters)} from the address on record. Worth a look — it is
+            usually the wrong stop, occasionally the wrong address.
+          </p>
+
+          <ul className="mt-2 space-y-0.5 text-sm">
+            {data.far.slice(0, 8).map((row) => (
+              <li key={row.studentId}>
+                {row.name} · {row.stop?.name ?? 'no stop'} · {km(row.distanceMeters)}
+              </li>
+            ))}
+            {data.far.length > 8 && <li>and {data.far.length - 8} more</li>}
+          </ul>
+        </Alert>
+      )}
+
+      {data.unlocated.length > 0 && (
+        <Alert
+          variant="info"
+          title={`${data.unlocated.length} travelling child${data.unlocated.length === 1 ? '' : 'ren'} with no home address`}
+        >
+          Their stop cannot be checked against anything. Add an address on the child’s record,
+          or on the parent’s, and it is used from then on.
+        </Alert>
+      )}
+    </div>
+  );
+}
 
 export default StudentsPage;

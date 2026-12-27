@@ -58,6 +58,12 @@ export const ERROR_CODES = Object.freeze({
   PLAN_LIMIT_EXCEEDED: 'PLAN_LIMIT_EXCEEDED',
   FEATURE_NOT_ENABLED: 'FEATURE_NOT_ENABLED',
 
+  // Assistant (`M23`)
+  /** No model key is configured, so only the deterministic resolver answers. */
+  ASSISTANT_UNAVAILABLE: 'ASSISTANT_UNAVAILABLE',
+  /** The day's model budget is spent. The resolver still answers. */
+  ASSISTANT_QUOTA_EXHAUSTED: 'ASSISTANT_QUOTA_EXHAUSTED',
+
   // Infrastructure
   RATE_LIMITED: 'RATE_LIMITED',
   SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
@@ -110,6 +116,18 @@ export const ERROR_STATUS = Object.freeze({
   [ERROR_CODES.SUBSCRIPTION_INACTIVE]: 402,
   [ERROR_CODES.PLAN_LIMIT_EXCEEDED]: 402,
   [ERROR_CODES.FEATURE_NOT_ENABLED]: 403,
+
+  /*
+   * 200, not an error status, and deliberately so.
+   *
+   * Neither of these is a failed request: the assistant answered, it simply
+   * answered without the model. The envelope carries `degraded` and the
+   * screen says so. Returning 503 would make a working answer look broken,
+   * and would make the one path that costs nothing the one that looks like
+   * an outage.
+   */
+  [ERROR_CODES.ASSISTANT_UNAVAILABLE]: 200,
+  [ERROR_CODES.ASSISTANT_QUOTA_EXHAUSTED]: 200,
 
   [ERROR_CODES.RATE_LIMITED]: 429,
   [ERROR_CODES.SERVICE_UNAVAILABLE]: 503,

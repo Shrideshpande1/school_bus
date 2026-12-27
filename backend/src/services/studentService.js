@@ -14,6 +14,9 @@
  * so a stale link is not a display bug — it decides who may watch a child's bus.
  */
 import { Student } from '../models/Student.js';
+import { LOCATION_SOURCE } from '../models/shared/addressSchema.js';
+import { withLocation } from './geocodeService.js';
+import { toPoint } from '../utils/geo.js';
 import { assertSeatAvailable } from './entitlementService.js';
 import { ENTITLEMENT } from '../constants/domain.js';
 import { User } from '../models/User.js';
@@ -70,13 +73,17 @@ export async function listStudents(ctx, query) {
  * One student, with transport.
  *
  * `includeSensitive` controls the fields the model marks `select: false` —
- * medical notes, date of birth, authorized pickups. Off by default so a
- * careless read cannot sweep them up; the caller asking for them is a caller who
- * has had their permission checked and whose access will be audited.
+ * medical notes, date of birth, authorized pickups, the home address. Off by
+ * default so a careless read cannot sweep them up; the caller asking for them
+ * is a caller who has had their permission checked and whose access will be
+ * audited.
+ *
+ * The home address is in that set and not beside the name, because it is the
+ * one field here that tells a stranger where to find the child.
  */
 export async function getStudent(ctx, id, { includeSensitive = false } = {}) {
   const select = includeSensitive
-    ? '+medicalNotes +dateOfBirth +authorizedPickups +photoKey'
+    ? '+medicalNotes +dateOfBirth +authorizedPickups +photoKey +homeAddress'
     : undefined;
 
   const student = await studentRepo.findByIdOrFail(ctx, id, {
@@ -159,8 +166,74 @@ export async function createStudent(ctx, data, { req } = {}) {
   await assertSeatAvailable(ctx.schoolId, ENTITLEMENT.STUDENTS);
   await validateClass(ctx, data);
   // Parents are linked afterwards, so both sides of the relationship are written together.
-  const { parentUserIds: _ignored, ...safe } = data;
+  const { parentUserIds, ...safe } = data;
+
+  if (safe.homeAddress !== undefined) {
+    safe.homeAddress = await resolveAddress(safe.homeAddress);
+  } else {
+    /*
+     * No address given: take the parent's.
+     *
+     * A child lives with their parent in all but the exceptional case, and
+     * asking a school to type the same address twice for every child is how
+     * the field ends up empty for the whole roll. The copy is a copy, not a
+     * reference — a child who moves in with a grandparent gets their own
+     * address, and nothing then rewrites it when the parent's changes.
+     */
+    safe.homeAddress = await inheritedParentAddress(ctx, parentUserIds);
+  }
+
   return crud.create(ctx, safe, { req });
+}
+
+/** The first linked parent's address, if any of them has one. */
+async function inheritedParentAddress(ctx, parentUserIds) {
+  if (!parentUserIds?.length) return undefined;
+
+  const parent = await User.findOne({
+    _id: { $in: parentUserIds },
+    schoolId: ctx.schoolId,
+    role: ROLES.PARENT,
+    address: { $ne: null },
+  })
+    .select('+address')
+    .lean();
+
+  return parent?.address ?? undefined;
+}
+
+/**
+ * An address as the form sent it, ready to store.
+ *
+ * A pin dropped by a person is kept and never recomputed; otherwise the text
+ * is geocoded when a key is configured. Either way the address itself is
+ * stored — a home with no coordinates is still where the child lives.
+ */
+function resolveAddress(address, previous) {
+  if (address === undefined) return undefined;
+  if (address === null) return null;
+
+  const { location, ...text } = address;
+
+  if (location) {
+    return Promise.resolve({
+      ...text,
+      location: toPoint(location.lat, location.lng),
+      locationSource: LOCATION_SOURCE.MANUAL,
+    });
+  }
+
+  /*
+   * An explicit null is somebody removing a pin they say is wrong. Keeping
+   * the old point because the text did not change would quietly refuse them,
+   * so the point is dropped and the text is looked up again from scratch.
+   */
+  if (location === null) return withLocation({ ...text }, null);
+
+  return withLocation(
+    { ...text, location: previous?.location, locationSource: previous?.locationSource },
+    previous,
+  );
 }
 
 export async function updateStudent(ctx, id, data, { req } = {}) {
@@ -173,6 +246,15 @@ export async function updateStudent(ctx, id, data, { req } = {}) {
   }
 
   const { parentUserIds: _ignored, ...safe } = data;
+
+  if (safe.homeAddress !== undefined) {
+    const existing = await Student.findOne({ _id: id, schoolId: ctx.schoolId })
+      .select('+homeAddress')
+      .lean();
+
+    safe.homeAddress = await resolveAddress(safe.homeAddress, existing?.homeAddress);
+  }
+
   return crud.update(ctx, id, safe, { req });
 }
 

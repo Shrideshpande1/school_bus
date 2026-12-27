@@ -9,6 +9,7 @@ import { useLiveNotifications } from '../../hooks/useLiveNotifications.js';
 import {
   Alert,
   Badge,
+  Button,
   Card,
   CardBody,
   CardHeader,
@@ -55,7 +56,12 @@ export function OperationsDashboard() {
           <EmptyState
             icon={BusIcon}
             title="No trips today"
-            description="Create today's trips from the Trips screen, or they can be scheduled in advance."
+            description="A trip needs a bus with a route and a crew, and it is created from the Trips screen — which lists what each vehicle is still missing."
+            action={
+              <Link to="/trips">
+                <Button>Set up today</Button>
+              </Link>
+            }
           />
         </Card>
       ) : (

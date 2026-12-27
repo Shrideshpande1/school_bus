@@ -121,6 +121,9 @@ export function CrewManifestPage() {
   const mayWork = trip?.canManageManifest !== false;
 
   const outboxState = useOutbox({
+    // Scoped to this trip, so a failure from an earlier run — or from the
+    // person who had the phone before — cannot appear over today's manifest.
+    tripId: trip?._id,
     onSynced: ({ sent }) => {
       if (sent > 0) {
         // Re-read so the server's view replaces the local overlay.
@@ -233,7 +236,7 @@ export function CrewManifestPage() {
     return (
       <EmptyState
         title="No trip running"
-        description="You have no active trip right now. Start one from the Trip tab."
+        description="You have no trip today, or it has finished. If the office says there is one, ask them to check that you are named on its crew."
       />
     );
   }

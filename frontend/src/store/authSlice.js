@@ -125,7 +125,26 @@ export const loginWithGoogle = createAsyncThunk(
   },
 );
 
-export const logout = createAsyncThunk('auth/logout', async () => {
+export const logout = createAsyncThunk('auth/logout', async (_arg, { getState }) => {
+  /*
+   * Send whatever the crew queued but never got out, while this token is still
+   * good. After sign-out those events belong to nobody the device can speak
+   * for: the next person's token must not be used for them, because the server
+   * records the actor on a child's boarding and that record is permanent.
+   *
+   * Loaded on demand — a parent or an administrator signing out has no outbox
+   * and should not be made to load IndexedDB code to find that out.
+   */
+  const userId = selectUser(getState())?.id ?? null;
+  if (userId) {
+    try {
+      const { flushBeforeSignOut } = await import('../modules/crew/sync.js');
+      await flushBeforeSignOut(userId);
+    } catch {
+      // Never let a stuck queue hold somebody on a signed-in screen.
+    }
+  }
+
   try {
     await api.post('/auth/logout', {});
   } catch {

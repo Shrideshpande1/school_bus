@@ -28,6 +28,8 @@ import { Student } from '../../src/models/Student.js';
 import { Teacher } from '../../src/models/Teacher.js';
 import { AuditLog } from '../../src/models/AuditLog.js';
 import { Bus } from '../../src/models/Bus.js';
+import { Driver } from '../../src/models/Driver.js';
+import { Caretaker } from '../../src/models/Caretaker.js';
 import { Route } from '../../src/models/Route.js';
 import { User } from '../../src/models/User.js';
 import { BUS_OWNERSHIP, TRIP_TYPE, AUDIT_ACTION } from '../../src/constants/domain.js';
@@ -66,6 +68,10 @@ async function buildSchool(schoolId) {
   await User.updateOne({ _id: teacherUser._id }, { $set: { staffId: teacherRecord._id } });
 
   const route = await Route.create({ schoolId, name: 'North', code: 'N1' });
+  // Crewed, because a trip without a driver and caretaker is refused.
+  const driver = await Driver.create({ schoolId, firstName: 'Rahul', lastName: 'Patil', phone: '+91 92000 10001' });
+  const caretaker = await Caretaker.create({ schoolId, firstName: 'Sneha', lastName: 'Jadhav', phone: '+91 92000 20001' });
+
   const bus = await Bus.create({
     schoolId,
     fleetNumber: 'BUS-001',
@@ -73,9 +79,11 @@ async function buildSchool(schoolId) {
     registrationNumber: 'MH-24-CA-1001',
     chassisNumber: 'CHASSIS-CAL',
     capacity: 40,
+    defaultDriverId: driver._id,
+    defaultCaretakerId: caretaker._id,
   });
 
-  return { mine, theirs, teacherRecord, route, bus };
+  return { mine, theirs, teacherRecord, route, bus, driver, caretaker };
 }
 
 beforeEach(async () => {

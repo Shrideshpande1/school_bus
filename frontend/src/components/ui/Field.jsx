@@ -1,6 +1,6 @@
-import { forwardRef, useId } from 'react';
+import { forwardRef, useId, useState } from 'react';
 import clsx from 'clsx';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 
 /**
  * Form controls.
@@ -161,6 +161,80 @@ export const Input = forwardRef(function Input(
       className={wrapperClassName}
     >
       {control}
+    </Field>
+  );
+});
+
+/**
+ * Password input with a reveal toggle.
+ *
+ * Typing a password you cannot see is the main reason people fail to sign in on
+ * a phone, where the keyboard is small and the character preview is gone in a
+ * moment. The toggle starts hidden, so nothing is revealed until it is asked
+ * for, and it is a `button` rather than a checkbox so it stays out of the tab
+ * order's way as a single stop with a spoken label.
+ *
+ * `autoComplete` is left to the caller: a sign-in field is `current-password`
+ * and a change-password field is `new-password`, and a manager that is told the
+ * wrong one fills the wrong box.
+ */
+export const PasswordInput = forwardRef(function PasswordInput(
+  { label, hint, error, required, disabled, className, wrapperClassName, id, ...props },
+  ref,
+) {
+  const generatedId = useId();
+  const inputId = id ?? generatedId;
+  const [revealed, setRevealed] = useState(false);
+  const describedBy = error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined;
+
+  return (
+    <Field
+      label={label}
+      htmlFor={inputId}
+      hint={hint}
+      error={error}
+      required={required}
+      disabled={disabled}
+      className={wrapperClassName}
+    >
+      <input
+        ref={ref}
+        id={inputId}
+        // A revealed password must not be offered to autocorrect or dictation.
+        type={revealed ? 'text' : 'password'}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        required={required}
+        disabled={disabled}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={describedBy}
+        className={controlClasses(clsx('pr-9', className))}
+        {...props}
+      />
+      <button
+        type="button"
+        // Big enough to hit with a thumb, and it sits inside the field's border.
+        className={clsx(
+          'absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-sm',
+          'text-gray-400 hover:text-gray-600 focus-visible:outline-none focus-visible:ring-2',
+          'focus-visible:ring-brand-400 dark:text-gray-500 dark:hover:text-gray-300',
+          disabled && 'pointer-events-none',
+        )}
+        onClick={() => setRevealed((v) => !v)}
+        // The control is the input; this only changes how it is drawn.
+        tabIndex={disabled ? -1 : 0}
+        aria-controls={inputId}
+        aria-pressed={revealed}
+        aria-label={revealed ? 'Hide password' : 'Show password'}
+        title={revealed ? 'Hide password' : 'Show password'}
+      >
+        {revealed ? (
+          <EyeOff className="size-4" aria-hidden="true" />
+        ) : (
+          <Eye className="size-4" aria-hidden="true" />
+        )}
+      </button>
     </Field>
   );
 });

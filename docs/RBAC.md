@@ -213,6 +213,8 @@ may mark attendance* above.
 | `crew_message.view` | ● | ● | ● | · | ● | ● | · | · |
 | **org chart** | | | | | | | | |
 | `org_chart.view` | ● | ● | ● | ● | · | · | · | · |
+| **assistant** | | | | | | | | |
+| `assistant.use` | ● | ● | ● | · | · | · | · | · |
 | **reports** | | | | | | | | |
 | `reports.view` | ● | ● | ● | · | · | · | · | · |
 | **audit** | | | | | | | | |
@@ -317,6 +319,27 @@ may mark attendance* above.
   caller cannot read is never queried. That is why a transport manager's chart
   has no teachers in it and a contractor's has no children, without either of
   them being a special case in the code.
+
+### The assistant is a door, not a key — M23
+
+`assistant.use` grants the right to *ask*, and decides nothing about what the
+answer may contain. Every tool behind the assistant declares its own
+permission, and a tool the asker does not hold is never described to the model
+at all — so a caller with `assistant.use` and nothing else can ask questions
+and be told nothing.
+
+That is the same default-deny shape as `scopeService.filterFor()`, and it is
+why the permission is withheld from a contractor administrator even though
+they hold `org_chart.view`. The narrowing would work — `ctx.scope` applies in
+the repository under every tool — but a relationship-scoped role asking free
+text of a model is a surface worth opening deliberately rather than by
+inheritance, and nothing in M23 was built or tested for it.
+
+It is its own permission rather than a reuse of `org_chart.view` because the
+two are withdrawn for different reasons. The chart is a way of reading the
+school. The assistant is a way of reading the school *through a third party's
+model*, and a school that decides it does not want questions leaving its own
+infrastructure should be able to say so without also losing the chart.
 
 ## Escalation
 

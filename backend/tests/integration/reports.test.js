@@ -29,6 +29,8 @@ import { connectTestDb, closeTestDb, resetDb, seedTwoSchools } from '../helpers/
 import { Trip } from '../../src/models/Trip.js';
 import { TripStudent } from '../../src/models/TripStudent.js';
 import { Bus } from '../../src/models/Bus.js';
+import { Caretaker } from '../../src/models/Caretaker.js';
+import { Driver } from '../../src/models/Driver.js';
 import { Route } from '../../src/models/Route.js';
 import { RouteStop } from '../../src/models/RouteStop.js';
 import { Student } from '../../src/models/Student.js';
@@ -115,6 +117,22 @@ async function buildWorld(schoolId, { morningStartTime = '07:30', capacity = 40 
     },
   ]);
 
+  // Crewed: a trip is refused without a driver, and without a caretaker on a
+  // bus that carries one.
+  const driver = await Driver.create({
+    schoolId,
+    firstName: 'Rahul',
+    lastName: 'Patil',
+    phone: `+91 95000 ${10000 + n}`,
+  });
+
+  const caretaker = await Caretaker.create({
+    schoolId,
+    firstName: 'Sneha',
+    lastName: 'Jadhav',
+    phone: `+91 95000 ${20000 + n}`,
+  });
+
   const bus = await Bus.create({
     schoolId,
     fleetNumber: `BUS-R${n}`,
@@ -122,6 +140,8 @@ async function buildWorld(schoolId, { morningStartTime = '07:30', capacity = 40 
     registrationNumber: `MH-24-RP-${1000 + n}`,
     chassisNumber: `REPORTCHASSIS-${n}`,
     capacity,
+    defaultDriverId: driver._id,
+    defaultCaretakerId: caretaker._id,
   });
 
   const students = await Student.create(

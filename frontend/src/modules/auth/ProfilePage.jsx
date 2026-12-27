@@ -18,7 +18,7 @@ import {
   CardHeader,
   DescriptionItem,
   ErrorState,
-  Input,
+  PasswordInput,
   LoadingState,
   Badge,
   ConfirmDialog,
@@ -218,24 +218,21 @@ function ChangePasswordCard() {
       />
       <CardBody>
         <form onSubmit={handleSubmit(onSubmit)} className="max-w-sm space-y-4" noValidate>
-          <Input
+          <PasswordInput
             label="Current password"
-            type="password"
             autoComplete="current-password"
             error={errors.currentPassword?.message}
             {...register('currentPassword')}
           />
-          <Input
+          <PasswordInput
             label="New password"
-            type="password"
             autoComplete="new-password"
             hint="At least 12 characters. A short phrase works well."
             error={errors.newPassword?.message}
             {...register('newPassword')}
           />
-          <Input
+          <PasswordInput
             label="Confirm new password"
-            type="password"
             autoComplete="new-password"
             error={errors.confirmPassword?.message}
             {...register('confirmPassword')}

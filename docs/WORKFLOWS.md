@@ -7,6 +7,71 @@
 > the same validation, the same reconciliation. See *When the driver may mark
 > attendance* in `docs/RBAC.md`.
 
+## 0. Getting a day on the road
+
+The order the pieces have to meet in. Everything below assumes a crewed trip
+exists; this is how one comes to exist, and what refuses when it cannot.
+
+0. **The campus on the map.** Settings → Campus address, with a pin. Every
+   run leaves from it and ends on it, and until it exists no distance between
+   a child's home and their stop can be worked out. It is the first line of
+   the readiness panel.
+1. **A bus.** Fleet number, registration, capacity, and a `crewMode` —
+   `DRIVER_AND_CARETAKER`, or `DRIVER_ONLY` for a vehicle one person runs
+   alone.
+2. **A route with stops**, set as the bus's usual route, ending at the school
+   — *Add the school stop* on the route copies the campus in as the one school
+   stop a route may have.
+3. **A driver on the bus**, and on a `DRIVER_AND_CARETAKER` vehicle **a
+   caretaker** too. Both are people with sign-ins: a Driver or Caretaker
+   record, linked to a user by `staffId`.
+4. **Children assigned** to the bus, with pickup and drop stops. A child with
+   a home address gets the nearest stops suggested with the distance to each;
+   a child created with none takes their first linked parent's.
+5. **Trips for the day.** Created by the office, or provisioned on first read
+   by `ensureDayTrips` from the bus's own defaults.
+6. **The crew sign in.** `GET /trips/mine` matches a trip by `driverId` or
+   `caretakerId` against the signed-in user's `staffId` — so a trip that names
+   nobody reaches nobody.
+7. **The driver completes the vehicle check**, when the school requires one.
+   `SCHEDULED` becomes `TRIP_READY`.
+8. **Start trip**, and the rest of this document applies.
+
+Two rules hold that funnel shut, because a trip that cannot be run is worse
+than no trip at all — it looks right on the office's board and is invisible on
+the crew's phone:
+
+- **A trip is never created without its crew.** `createTrip` refuses, naming
+  the person who is missing, and `ensureDayTrips` skips the bus rather than
+  provisioning an orphan.
+- **A trip already created without crew is repaired, not stranded.** One trip
+  exists per bus per day per direction, so a crewless one cannot be replaced.
+  `adoptCrewFromFleet` gives it whatever the bus says now, on the next read of
+  the day, and `PATCH /trips/:tripId/crew` lets the office set it by hand
+  before the trip starts.
+
+`GET /trips/readiness` answers the whole of step 0 to 5 for every vehicle: what
+is missing, and which screen fixes it. The Trips page renders it above the
+list.
+
+### Where everybody lives
+
+The campus, a child's home and a parent's home are the same kind of fact: an
+address somebody can read, and a point the software can measure. Both halves
+are edited in one control, because an address with no point is a note nobody
+can act on and a point with no address is a dot nobody can find.
+
+- A **child's home** is their own `homeAddress` if they have one, otherwise a
+  copy of the first linked parent's, taken when the child is created. A copy,
+  not a reference: a child who moves in with a grandparent gets their own
+  address, and changing the parent's afterwards does not rewrite it.
+- A **pin placed by hand wins** over anything a geocoder says, now and later.
+  Without a `GOOGLE_MAPS_SERVER_KEY` nothing is geocoded at all, and the
+  product works as before, with addresses as text.
+- Students → the far-from-stop panel names children sitting further than
+  800 m from the stop they were given, and separately those with no address
+  to check against. It is the only place that ever revisits an assignment.
+
 ## 1. Morning boarding
 1. Caretaker starts assigned trip.
 2. Device tracking starts.

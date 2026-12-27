@@ -10,7 +10,13 @@ import { z } from 'zod';
 import { authenticate } from '../../middleware/authenticate.js';
 import { resolveTenant, requireTenant } from '../../middleware/resolveTenant.js';
 import { authorize, authorizeAny } from '../../middleware/authorize.js';
-import { validate, objectId, paginationQuery } from '../../middleware/validate.js';
+import {
+  validate,
+  objectId,
+  paginationQuery,
+  latitude,
+  longitude,
+} from '../../middleware/validate.js';
 import { writeLimiter } from '../../middleware/rateLimit.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
 import { contextFrom } from '../../controllers/crudController.js';
@@ -20,6 +26,7 @@ import { ASSIGNMENT_KIND } from '../../constants/domain.js';
 
 import * as routeService from '../../services/routeService.js';
 import * as assignmentService from '../../services/transportAssignmentService.js';
+import * as placeService from '../../services/placeService.js';
 
 import {
   idParam,
@@ -107,6 +114,44 @@ router.post(
 );
 
 /**
+ * Put the campus on this route, as the end its runs begin and finish at.
+ *
+ * One call and no form: the name, the point and the position are all already
+ * known. Idempotent — a route that already has a school stop has it moved
+ * back onto the campus rather than gaining a second one.
+ */
+router.post(
+  '/routes/:routeId/school-stop',
+  writeLimiter,
+  authorize(P.STOP_CREATE),
+  validate({ params: routeIdParam }),
+  asyncHandler(async (req, res) =>
+    created(res, await routeService.ensureSchoolStop(contextFrom(req), req.params.routeId, { req })),
+  ),
+);
+
+/**
+ * The stops nearest a point, nearest first.
+ *
+ * Takes a plain lat/lng so it can answer for an address being typed into a
+ * form, before anything has been saved. Declared before `/stops/:stopId` for
+ * the same reason as the reorder path below.
+ */
+router.get(
+  '/stops/nearest',
+  authorize(P.STOP_VIEW),
+  validate({
+    query: z.object({
+      lat: latitude,
+      lng: longitude,
+      routeId: objectId.optional(),
+      limit: z.coerce.number().int().min(1).max(20).default(5),
+    }),
+  }),
+  asyncHandler(async (req, res) => ok(res, await placeService.nearestStops(contextFrom(req), req.query))),
+);
+
+/**
  * Reordering takes the full ordered list, not a delta. Declared before
  * `/stops/:stopId` so the literal path is not captured by the parameter.
  */
@@ -171,6 +216,53 @@ const transferSchema = z.object({
   incidentId: objectId.optional(),
   reason: z.string().trim().min(3).max(500),
 });
+
+/**
+ * Which children are nowhere near the stop they were given.
+ *
+ * The check nobody could run before: a stop was picked from a list by hand
+ * and no child had a location to compare it against, so a mistake stayed
+ * invisible until somebody was expected to walk a kilometre in the dark.
+ * Children with no address yet are reported separately — an unfilled address
+ * is the thing to fix, not a row to leave out of the count.
+ */
+router.get(
+  '/transport-assignments/stop-distances',
+  authorize(P.ASSIGNMENT_VIEW),
+  validate({
+    query: z.object({
+      farMeters: z.coerce.number().int().min(100).max(10_000).optional(),
+    }),
+  }),
+  asyncHandler(async (req, res) =>
+    ok(res, await placeService.stopDistanceReport(contextFrom(req), req.query)),
+  ),
+);
+
+/**
+ * The stops nearest one child's home, for the form that assigns them.
+ *
+ * Answers `{ home: null, stops: [] }` when the child has no located address,
+ * which is every child until a school fills them in — not an error, just
+ * nothing to suggest from.
+ */
+router.get(
+  '/students/:id/nearest-stops',
+  authorize(P.ASSIGNMENT_VIEW),
+  validate({
+    params: idParam,
+    query: z.object({
+      routeId: objectId.optional(),
+      limit: z.coerce.number().int().min(1).max(20).default(5),
+    }),
+  }),
+  asyncHandler(async (req, res) =>
+    ok(
+      res,
+      await placeService.nearestStopsForStudent(contextFrom(req), req.params.id, req.query),
+    ),
+  ),
+);
 
 router.post(
   '/transport-assignments',

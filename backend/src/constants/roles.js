@@ -156,6 +156,12 @@ const schoolAdminPermissions = [
   P.PAYMENT_DECLARE,
   P.REPORTS_VIEW,
   P.ORG_CHART_VIEW,
+  /*
+   * `M23`. The office is the audience the assistant was built for, and the
+   * one for which it discloses nothing new: every tool behind it wraps a
+   * service this role can already call from a screen.
+   */
+  P.ASSISTANT_USE,
   P.AUDIT_VIEW,
 ];
 
@@ -243,6 +249,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
       P.CREW_MESSAGE_VIEW,
       P.REPORTS_VIEW,
       P.ORG_CHART_VIEW,
+      P.ASSISTANT_USE,
     ]),
   ]),
 

@@ -186,6 +186,7 @@ function RouteStopsPanel({ routeId, onBack }) {
 
   const reorder = useMutation((stopIds) => routesApi.reorderStops(routeId, stopIds));
   const remove = useMutation((stopId) => routesApi.removeStop(stopId));
+  const addSchoolStop = useMutation(() => routesApi.ensureSchoolStop(routeId));
 
   const move = async (index, direction) => {
     const stops = [...(route?.stops ?? [])];
@@ -197,6 +198,27 @@ function RouteStopsPanel({ routeId, onBack }) {
     const result = await reorder.run(stops.map((s) => s._id));
     if (result.ok) reload();
     else dispatch(addToast({ message: result.error.message, variant: 'error' }));
+  };
+
+  /*
+   * The school, as a stop on this route.
+   *
+   * A run is a loop: it leaves the campus, collects children, and ends back
+   * at the campus. Typing the school in by hand as just another stop is how
+   * routes end up with two of them, or with the gate in the wrong place, so
+   * the campus the school already recorded is copied in instead. Asking
+   * twice changes nothing — the server refuses a second school stop.
+   */
+  const putSchoolOnRoute = async () => {
+    const result = await addSchoolStop.run();
+
+    if (result.ok) {
+      dispatch(addToast({ message: 'The school was added as a stop.', variant: 'success' }));
+      reload();
+      return;
+    }
+
+    dispatch(addToast({ message: result.error.message, variant: 'error' }));
   };
 
   const confirmRemove = async () => {
@@ -241,7 +263,24 @@ function RouteStopsPanel({ routeId, onBack }) {
       </PageHeader>
 
       <Card>
-        <CardHeader title="Stops" description="In the order the bus visits them." />
+        <CardHeader
+          title="Stops"
+          description="In the order the bus visits them."
+          action={
+            !route.stops.some((stop) => stop.isSchool) &&
+            can(P.STOP_CREATE) && (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={School}
+                loading={addSchoolStop.loading}
+                onClick={putSchoolOnRoute}
+              >
+                Add the school stop
+              </Button>
+            )
+          }
+        />
         <CardBody className="p-0">
           {route.stops.length === 0 ? (
             <EmptyState

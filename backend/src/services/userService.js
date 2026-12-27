@@ -22,6 +22,9 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { User } from '../models/User.js';
 import { Student } from '../models/Student.js';
+import { LOCATION_SOURCE } from '../models/shared/addressSchema.js';
+import { withLocation } from './geocodeService.js';
+import { toPoint } from '../utils/geo.js';
 import { Driver } from '../models/Driver.js';
 import { Caretaker } from '../models/Caretaker.js';
 import { Teacher } from '../models/Teacher.js';
@@ -200,8 +203,17 @@ export async function listUsers(ctx, query = {}) {
   return { items, total, page, limit };
 }
 
+/*
+ * One account, read whole.
+ *
+ * The address joins the safe fields here and nowhere else: a list of a
+ * hundred parents has no business carrying a hundred home addresses, but the
+ * form that edits one cannot show what it is about to overwrite without it.
+ */
 export async function getUser(ctx, id) {
-  const user = await User.findOne({ _id: id, schoolId: ctx.schoolId }).select(SAFE_FIELDS).lean();
+  const user = await User.findOne({ _id: id, schoolId: ctx.schoolId })
+    .select(`${SAFE_FIELDS} +address`)
+    .lean();
   if (!user) throw notFound('User');
   return user;
 }
@@ -218,6 +230,42 @@ export async function getUser(ctx, id) {
  * name, and if the administrator loses it the only route is `resetPassword`,
  * which issues a new one.
  */
+/**
+ * An address as the form sent it, ready to store.
+ *
+ * Converts the form's `{lat, lng}` into a GeoJSON point and marks it as
+ * placed by a person, so nothing recomputes it later; otherwise asks the
+ * geocoder, which answers null when it is unconfigured or unsure. An address
+ * with no point is a perfectly good address — it is text a driver can read —
+ * so nothing here is allowed to fail the save.
+ */
+function resolveAddress(address, previous) {
+  if (address === undefined) return undefined;
+  if (address === null) return null;
+
+  const { location, ...text } = address;
+
+  if (location) {
+    return Promise.resolve({
+      ...text,
+      location: toPoint(location.lat, location.lng),
+      locationSource: LOCATION_SOURCE.MANUAL,
+    });
+  }
+
+  /*
+   * An explicit null is somebody removing a pin they say is wrong. Keeping
+   * the old point because the text did not change would quietly refuse them,
+   * so the point is dropped and the text is looked up again from scratch.
+   */
+  if (location === null) return withLocation({ ...text }, null);
+
+  return withLocation(
+    { ...text, location: previous?.location, locationSource: previous?.locationSource },
+    previous,
+  );
+}
+
 export async function createAccount(ctx, data, { req } = {}) {
   const actor = req?.user;
   assertCanGrantRole(actor, data.role);
@@ -236,6 +284,7 @@ export async function createAccount(ctx, data, { req } = {}) {
 
   const links = await resolveLinks(ctx, data);
   const temporaryPassword = generateTemporaryPassword();
+  const address = await resolveAddress(data.address);
 
   const [created] = await User.create([
     {
@@ -245,6 +294,7 @@ export async function createAccount(ctx, data, { req } = {}) {
       firstName: data.firstName,
       lastName: data.lastName ?? '',
       phone: data.phone,
+      ...(address ? { address } : {}),
       passwordHash: await hashPassword(temporaryPassword),
       authProviders: [AUTH_PROVIDER.LOCAL],
       // Not yet used, and gated until the person chooses their own password.
@@ -294,6 +344,10 @@ export async function updateAccount(ctx, id, data, { req } = {}) {
   const patch = {};
   for (const field of ['firstName', 'lastName', 'phone']) {
     if (data[field] !== undefined) patch[field] = data[field];
+  }
+
+  if (data.address !== undefined) {
+    patch.address = await resolveAddress(data.address, before.address);
   }
 
   if (data.role && data.role !== before.role) {

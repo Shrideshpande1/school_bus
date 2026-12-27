@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline, Circle, useMap } from 'react-leaflet';
+import {
+  MapContainer,
+  TileLayer,
+  Marker,
+  Popup,
+  Polyline,
+  Circle,
+  useMap,
+  useMapEvents,
+} from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -59,6 +68,25 @@ const stopIcon = (sequence) =>
                   color:#1d4ed8;display:flex;align-items:center;justify-content:center;
                   font:600 10px/1 ui-sans-serif,system-ui;">${sequence ?? ''}</div>`,
   });
+
+/**
+ * The pin a person has dropped — a campus, a home.
+ *
+ * Deliberately unlike a stop or a bus: it is a thing being placed, not a
+ * thing being tracked, and on a map that may hold both it has to be the one
+ * your eye goes to.
+ */
+const pinIcon = L.divIcon({
+  className: '',
+  iconSize: [26, 26],
+  iconAnchor: [13, 26],
+  html: `
+    <div style="width:26px;height:26px;">
+      <div style="width:20px;height:20px;margin:0 auto;border-radius:9999px 9999px 2px 9999px;
+                  transform:rotate(45deg);background:#b91c1c;border:2px solid #fff;
+                  box-shadow:0 1px 3px rgba(0,0,0,.4);"></div>
+    </div>`,
+});
 
 /**
  * Keep a followed bus in view.
@@ -121,6 +149,21 @@ function FitToContent({ buses, stops, path }) {
   return null;
 }
 
+/**
+ * Turns a click into a point.
+ *
+ * A component rather than a prop on `MapContainer` because react-leaflet only
+ * exposes map events through a hook, and the hook has to run inside the map's
+ * own context.
+ */
+function PickOnClick({ onPick }) {
+  useMapEvents({
+    click: (event) => onPick({ lat: event.latlng.lat, lng: event.latlng.lng }),
+  });
+
+  return null;
+}
+
 export function LeafletMapView({
   center = { lat: 18.4088, lng: 76.5604 },
   zoom = 13,
@@ -131,6 +174,10 @@ export function LeafletMapView({
   followBusId,
   showGeofences = false,
   className = 'h-full w-full',
+  /** Called with `{lat, lng}` when the map is clicked, for placing a pin. */
+  onPick,
+  /** A pin already placed, drawn where it is. */
+  pin,
 }) {
   const plannedPath = useMemo(() => path.map((p) => [p.lat, p.lng]), [path]);
   const actualTrail = useMemo(() => trail.map((p) => [p.lat, p.lng]), [trail]);
@@ -199,6 +246,14 @@ export function LeafletMapView({
             </Popup>
           </Marker>
         ))}
+
+      {pin && (
+        <Marker position={[pin.lat, pin.lng]} icon={pinIcon}>
+          <Popup>{pin.label ?? 'Chosen point'}</Popup>
+        </Marker>
+      )}
+
+      {onPick && <PickOnClick onPick={onPick} />}
 
       <FitToContent buses={buses} stops={stops} path={path} />
       <FollowBus buses={buses} followBusId={followBusId} />

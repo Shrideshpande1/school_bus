@@ -13,6 +13,7 @@ import { connectTestDb, closeTestDb, resetDb, seedTwoSchools } from '../helpers/
 import { ensureDayTrips, toServiceDate } from '../../src/services/tripService.js';
 import { Bus } from '../../src/models/Bus.js';
 import { Driver } from '../../src/models/Driver.js';
+import { Caretaker } from '../../src/models/Caretaker.js';
 import { Route } from '../../src/models/Route.js';
 import { RouteStop } from '../../src/models/RouteStop.js';
 import { Trip } from '../../src/models/Trip.js';
@@ -67,6 +68,18 @@ async function buildWorld(schoolId) {
     phone: `+91 90000 ${80000 + n}`,
   });
 
+  /*
+   * A caretaker, because this bus carries one. A trip on a
+   * `DRIVER_AND_CARETAKER` vehicle with nobody but a driver has nobody
+   * permitted to work the manifest, and provisioning now refuses it.
+   */
+  const caretaker = await Caretaker.create({
+    schoolId,
+    firstName: 'Sneha',
+    lastName: 'Jadhav',
+    phone: `+91 90000 ${70000 + n}`,
+  });
+
   const routed = await Bus.create({
     schoolId,
     fleetNumber: `BUS-${n}`,
@@ -76,6 +89,7 @@ async function buildWorld(schoolId) {
     capacity: 40,
     defaultRouteId: route._id,
     defaultDriverId: driver._id,
+    defaultCaretakerId: caretaker._id,
   });
 
   /* No default route: it has no business being given one. */
@@ -88,7 +102,7 @@ async function buildWorld(schoolId) {
     capacity: 40,
   });
 
-  return { route, driver, routed, unrouted };
+  return { route, driver, caretaker, routed, unrouted };
 }
 
 /** The coming Wednesday, so a test never depends on the day it is run. */
@@ -214,6 +228,69 @@ describe('ensureDayTrips', () => {
 
     const result = await ensureDayTrips(ctx, { serviceDate: nextWednesday() });
     expect(result.created).toBe(0);
+  });
+
+  /*
+   * The failure this rule exists to end. A trip with no crew is matched to
+   * nobody by `crewTripsToday`, so the office sees a scheduled run and the
+   * driver sees an empty day — and nothing anywhere says the two disagree.
+   */
+  it('skips a bus that carries a caretaker and has none set', async () => {
+    await Bus.findByIdAndUpdate(world.routed._id, { $set: { defaultCaretakerId: null } });
+
+    const result = await ensureDayTrips(ctx, { serviceDate: nextWednesday() });
+
+    expect(result.created).toBe(0);
+    expect(result.notReady).toContain(world.routed.fleetNumber);
+    expect(await Trip.countDocuments({ schoolId: fx.schoolA._id })).toBe(0);
+  });
+
+  it('gives a crewless trip the bus’s crew on the next read', async () => {
+    const day = nextWednesday();
+
+    // A day provisioned before anybody was hired — the state a school that
+    // set itself up in a different order is already in.
+    await Trip.create({
+      schoolId: fx.schoolA._id,
+      publicId: 'TRIP-ORPHAN-0001',
+      busId: world.routed._id,
+      routeId: world.route._id,
+      tripType: 'MORNING',
+      serviceDate: day,
+      crewMode: CREW_MODE.DRIVER_AND_CARETAKER,
+      driverId: null,
+      caretakerId: null,
+    });
+
+    const result = await ensureDayTrips(ctx, { serviceDate: day });
+
+    expect(result.repaired).toBe(1);
+
+    const healed = await Trip.findOne({ publicId: 'TRIP-ORPHAN-0001' }).lean();
+    expect(String(healed.driverId)).toBe(String(world.driver._id));
+    expect(String(healed.caretakerId)).toBe(String(world.caretaker._id));
+  });
+
+  it('does not re-crew a trip that has already started', async () => {
+    const day = nextWednesday();
+
+    await Trip.create({
+      schoolId: fx.schoolA._id,
+      publicId: 'TRIP-RUNNING-0001',
+      busId: world.routed._id,
+      routeId: world.route._id,
+      tripType: 'MORNING',
+      serviceDate: day,
+      crewMode: CREW_MODE.DRIVER_AND_CARETAKER,
+      status: 'IN_TRANSIT',
+      driverId: null,
+      caretakerId: null,
+    });
+
+    await ensureDayTrips(ctx, { serviceDate: day });
+
+    const untouched = await Trip.findOne({ publicId: 'TRIP-RUNNING-0001' }).lean();
+    expect(untouched.driverId).toBeNull();
   });
 
   it('never reaches another school', async () => {

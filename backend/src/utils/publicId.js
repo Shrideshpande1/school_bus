@@ -57,6 +57,7 @@ export const PREFIX = Object.freeze({
   PAYMENT: 'PAY',
   BROADCAST: 'BRC',
   ERROR: 'ERR',
+  ASK: 'ASK',
 });
 
 /** e.g. publicId(PREFIX.BUS) -> 'BUS-7F3K9Q' */

@@ -26,6 +26,8 @@ import {
 import { EmergencyEvent } from '../../src/models/EmergencyEvent.js';
 import { Trip } from '../../src/models/Trip.js';
 import { Bus } from '../../src/models/Bus.js';
+import { Caretaker } from '../../src/models/Caretaker.js';
+import { Driver } from '../../src/models/Driver.js';
 import { Student } from '../../src/models/Student.js';
 import { Route } from '../../src/models/Route.js';
 import { RouteStop } from '../../src/models/RouteStop.js';
@@ -72,6 +74,22 @@ async function buildRunningTrip() {
     { schoolId, routeId: route._id, name: 'School Gate', sequence: 2, isSchool: true, location: { type: 'Point', coordinates: [76.5804, 18.4288] } },
   ]);
 
+  // Crewed: a trip is refused without a driver, and without a caretaker on a
+  // bus that carries one.
+  const driver = await Driver.create({
+    schoolId,
+    firstName: 'Rahul',
+    lastName: 'Patil',
+    phone: `+91 94000 ${10000 + n}`,
+  });
+
+  const caretaker = await Caretaker.create({
+    schoolId,
+    firstName: 'Sneha',
+    lastName: 'Jadhav',
+    phone: `+91 94000 ${20000 + n}`,
+  });
+
   const bus = await Bus.create({
     schoolId,
     fleetNumber: `BUS-EM-${n}`,
@@ -79,6 +97,8 @@ async function buildRunningTrip() {
     registrationNumber: `MH-24-EM-${1000 + n}`,
     chassisNumber: `EMGCHASSIS-${n}`,
     capacity: 40,
+    defaultDriverId: driver._id,
+    defaultCaretakerId: caretaker._id,
   });
 
   const students = await Student.create([

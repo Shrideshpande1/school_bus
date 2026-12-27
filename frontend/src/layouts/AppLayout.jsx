@@ -20,6 +20,7 @@ import { NotificationBell } from '../components/layout/NotificationBell.jsx';
 import { SubscriptionBanner } from '../components/layout/SubscriptionBanner.jsx';
 import { SideNav } from '../components/layout/SideNav.jsx';
 import { SchoolSwitcher } from '../modules/platform/SchoolSwitcher.jsx';
+import { AskBar, AskProvider } from '../modules/assistant/AskBar.jsx';
 import { PERMISSIONS as P } from '../constants/permissions.js';
 
 /**
@@ -157,6 +158,7 @@ export function AppLayout({ navigation = [], title }) {
    */
   const headerTools = (
     <>
+      <AskBar className={SHELL_ICON} />
       <NotificationBell align="left" buttonClassName={SHELL_ICON} />
       <ThemeToggle variant="shell" size="sm" />
     </>
@@ -186,6 +188,7 @@ export function AppLayout({ navigation = [], title }) {
   );
 
   return (
+    <AskProvider>
     <div className="min-h-screen bg-[#f5f5f5] dark:bg-gray-900">
       <a href="#main" className="skip-link">
         Skip to content
@@ -264,6 +267,7 @@ export function AppLayout({ navigation = [], title }) {
             </NavLink>
 
             <div className="ml-auto flex shrink-0 items-center gap-1">
+              <AskBar />
               <NotificationBell />
               <ThemeToggle />
               {/*
@@ -295,6 +299,7 @@ export function AppLayout({ navigation = [], title }) {
 
       <ToastRegion />
     </div>
+    </AskProvider>
   );
 }
 

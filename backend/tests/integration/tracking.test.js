@@ -25,6 +25,8 @@ import { LocationHistory } from '../../src/models/LocationHistory.js';
 import { RouteDeviationEvent } from '../../src/models/RouteDeviationEvent.js';
 import { BusDevice } from '../../src/models/BusDevice.js';
 import { Bus } from '../../src/models/Bus.js';
+import { Caretaker } from '../../src/models/Caretaker.js';
+import { Driver } from '../../src/models/Driver.js';
 import { Student } from '../../src/models/Student.js';
 import { Route } from '../../src/models/Route.js';
 import { RouteStop } from '../../src/models/RouteStop.js';
@@ -90,6 +92,22 @@ async function buildTrackedTrip(schoolId) {
     { schoolId, routeId: route._id, name: 'School Gate', sequence: 3, isSchool: true, geofenceRadiusMeters: 100, location: { type: 'Point', coordinates: [76.56, 18.42] } },
   ]);
 
+  // Crewed: a trip is refused without a driver, and without a caretaker on a
+  // bus that carries one.
+  const driver = await Driver.create({
+    schoolId,
+    firstName: 'Rahul',
+    lastName: 'Patil',
+    phone: `+91 96000 ${10000 + n}`,
+  });
+
+  const caretaker = await Caretaker.create({
+    schoolId,
+    firstName: 'Sneha',
+    lastName: 'Jadhav',
+    phone: `+91 96000 ${20000 + n}`,
+  });
+
   const bus = await Bus.create({
     schoolId,
     fleetNumber: `BUS-TR-${n}`,
@@ -97,6 +115,8 @@ async function buildTrackedTrip(schoolId) {
     registrationNumber: `MH-24-GP-${1000 + n}`,
     chassisNumber: `GPSCHASSIS-${n}`,
     capacity: 40,
+    defaultDriverId: driver._id,
+    defaultCaretakerId: caretaker._id,
   });
 
   const student = await Student.create({

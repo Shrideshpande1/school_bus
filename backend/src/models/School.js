@@ -9,6 +9,7 @@ import mongoose from 'mongoose';
 import { SCHOOL_STATUS } from '../constants/domain.js';
 import { publicId, PREFIX } from '../utils/publicId.js';
 import { optionalPoint } from './shared/pointSchema.js';
+import { addressSchema, LOCATION_SOURCE } from './shared/addressSchema.js';
 
 const { Schema } = mongoose;
 
@@ -49,17 +50,23 @@ const schoolSchema = new Schema(
       index: true,
     },
 
-    address: {
-      line1: { type: String, trim: true, maxlength: 200 },
-      line2: { type: String, trim: true, maxlength: 200 },
-      city: { type: String, trim: true, maxlength: 80 },
-      state: { type: String, trim: true, maxlength: 80 },
-      postalCode: { type: String, trim: true, maxlength: 16 },
-      country: { type: String, trim: true, maxlength: 80, default: 'India' },
-    },
+    /** The campus address, in the words a driver would be given. */
+    address: { type: addressSchema, default: () => ({}) },
 
-    /** The school campus itself: trips start and end here. Optional until set up. */
+    /**
+     * The campus itself: the point every run begins and ends at.
+     *
+     * A morning collects A, B, C … and finishes here; an afternoon leaves
+     * here and works the same list backwards. Everything that measures a run
+     * against the map — the school stop on a route, how far a child's home is
+     * from the stop they were given — is measured from this.
+     *
+     * Optional only until the school is set up: `dayReadiness` reports its
+     * absence as a blocker, because a fleet with no campus point cannot be
+     * checked against anything.
+     */
     location: optionalPoint(),
+    locationSource: { type: String, enum: Object.values(LOCATION_SOURCE), default: undefined },
 
     primaryContact: contactSchema,
     /** Rung when an emergency is raised on one of this school's buses. */

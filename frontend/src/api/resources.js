@@ -9,6 +9,7 @@
  * never see it.
  */
 import { api, unwrap, unwrapWithMeta } from './client.js';
+import { assistant } from './assistant.js';
 
 /** Drop empty values so the query string carries only what was actually set. */
 const params = (query = {}) =>
@@ -47,6 +48,10 @@ export const routes = {
   ...collection('/routes'),
   stops: (routeId) => api.get(`/routes/${routeId}/stops`).then(unwrap),
   addStop: (routeId, body) => api.post(`/routes/${routeId}/stops`, body).then(unwrap),
+  /** Puts the campus on the route as its one school stop. Idempotent. */
+  ensureSchoolStop: (routeId) => api.post(`/routes/${routeId}/school-stop`, {}).then(unwrap),
+  /** The stops nearest a point, nearest first. */
+  nearestStops: (query) => api.get('/stops/nearest', { params: params(query) }).then(unwrap),
   updateStop: (stopId, body) => api.patch(`/stops/${stopId}`, body).then(unwrap),
   removeStop: (stopId) => api.delete(`/stops/${stopId}`).then(unwrap),
   /** Takes the complete ordered list, not a delta — see the service. */
@@ -59,6 +64,9 @@ export const students = {
   /** `includeSensitive` is permission-checked and audited server-side. */
   getDetailed: (id) => api.get(`/students/${id}`, { params: { includeSensitive: 'true' } }).then(unwrap),
   transportHistory: (id) => api.get(`/students/${id}/transport-history`).then(unwrap),
+  /** The stops nearest this child's home, nearest first. */
+  nearestStops: (id, query) =>
+    api.get(`/students/${id}/nearest-stops`, { params: params(query) }).then(unwrap),
   linkParent: (id, parentUserId) => api.post(`/students/${id}/parents`, { parentUserId }).then(unwrap),
   unlinkParent: (id, parentUserId) => api.delete(`/students/${id}/parents/${parentUserId}`).then(unwrap),
 
@@ -83,6 +91,18 @@ export const trips = {
   list: (query) => api.get('/trips', { params: params(query) }).then(unwrap),
   get: (id) => api.get(`/trips/${id}`).then(unwrap),
   create: (body) => api.post('/trips', body).then(unwrap),
+
+  /**
+   * Can the fleet run on this day, and what is missing where?
+   *
+   * The one call the "start the day" panel is built on. It also repairs
+   * trips that were provisioned before their bus had a crew, so the panel
+   * reflects the day after that repair rather than before it.
+   */
+  readiness: (query) => api.get('/trips/readiness', { params: params(query) }).then(unwrap),
+
+  /** Set or change the crew on a trip that has not started. */
+  assignCrew: (id, body) => api.patch(`/trips/${id}/crew`, body).then(unwrap),
 
   /**
    * One request per bus, reported per bus.
@@ -136,6 +156,9 @@ export const assignments = {
   end: (id, body) => api.post(`/transport-assignments/${id}/end`, body).then(unwrap),
   /** The breakdown workflow: move a whole bus-load temporarily. */
   transfer: (body) => api.post('/transport-assignments/transfer', body).then(unwrap),
+  /** Who is assigned to a stop a long way from where they live. */
+  stopDistances: (query) =>
+    api.get('/transport-assignments/stop-distances', { params: params(query) }).then(unwrap),
 };
 
 export const drivers = collection('/drivers');
@@ -579,7 +602,10 @@ export const reports = {
   utilisation: (range) => api.get('/reports/utilisation', { params: params(range) }).then(unwrap),
 };
 
+export { assistant };
+
 export default {
+  assistant,
   contractors,
   buses,
   devices,

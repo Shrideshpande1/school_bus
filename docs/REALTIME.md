@@ -160,6 +160,14 @@ The crew app writes attendance to IndexedDB first and sends second, with a
 device-generated `clientEventId`. See `docs/WORKFLOWS.md` and
 `backend/src/services/attendanceService.js`.
 
+Every queued row names the user who made it. The store is one per browser
+origin and a crew phone is handed from a driver to a caretaker, so the owner is
+what keeps one person's unsent taps from being sent under the next person's
+token — the server records the actor on a boarding, and that record is
+permanent. The same scoping keeps a rejection in the banner of the person who
+caused it. Signing out tries one last flush while the token is still valid;
+anything that does not get through stays queued for its owner.
+
 ## Verifying it
 
 ```bash

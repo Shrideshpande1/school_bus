@@ -81,6 +81,61 @@ Never expose stack traces to normal clients.
 | POST | `/transport-assignments/transfer` | `assignment.create` + `bus.assign` |
 | GET | `/students/:id/transport-history` | `assignment.view` |
 
+### Getting a day on the road — M4, M24
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/trips/readiness` | `trip.view` |
+| POST | `/trips` | `trip.create` |
+| PATCH | `/trips/:tripId/crew` | `trip.create` |
+| GET | `/trips/mine` | `trip.view` |
+
+`/trips/readiness` answers, per vehicle, whether it can run on a date and what
+is missing if it cannot — route, stops, driver, caretaker, children — each
+blocker carrying the screen that fixes it. Reading it also repairs trips that
+were provisioned before their bus had a crew, so the answer describes the day
+after that repair.
+
+`PATCH /trips/:tripId/crew` sets or changes the crew while the trip is still
+`SCHEDULED`. It is refused once the trip has started: from then on the names on
+it are the record of who took the children, not a plan. A trip is never created
+without a driver, nor without a caretaker on a `DRIVER_AND_CARETAKER` vehicle —
+see *Getting a day on the road* in `docs/WORKFLOWS.md`.
+
+### Addresses and where everybody is — M25
+| Method | Path | Permission |
+|---|---|---|
+| PATCH | `/schools/me` | `school.update` |
+| POST | `/routes/:routeId/school-stop` | `stop.create` |
+| GET | `/stops/nearest` | `assignment.view` |
+| GET | `/students/:id/nearest-stops` | `assignment.view` |
+| GET | `/transport-assignments/stop-distances` | `assignment.view` |
+
+A run is a loop from the campus and back to it, so the campus is a point
+before it is anything else. `PATCH /schools/me` takes the address text and,
+optionally, `location: { lat, lng }` — a pin placed by a person, which is kept
+and never recomputed. Sending `location: null` removes it. With no pin and a
+`GOOGLE_MAPS_SERVER_KEY` configured the server geocodes the text; with no key
+the address is still stored, because an address with no point is a note a
+driver can read.
+
+`POST /routes/:routeId/school-stop` copies that campus onto a route as its one
+school stop, appended last. Asking twice changes nothing, and a route is
+refused a second school stop however it is added.
+
+A student's `homeAddress` and a user's `address` take the same shape and are
+both `select: false` — they are returned by the single read, never by a list.
+A child created with no address of their own inherits the first linked
+parent's, as a copy: changing the parent's afterwards does not rewrite the
+child's.
+
+The three read endpoints answer the same question from different ends:
+`/stops/nearest` for a loose `lat`/`lng`, `/students/:id/nearest-stops` for a
+child the school already has (`{ home: null, stops: [] }` when their home is
+unplaced — the usual state, not an error), and `/transport-assignments/stop-distances`
+for the whole school at once, naming children further than `farMeters`
+(default 800) from the stop they were given, and separately those whose home
+is not located at all.
+
 ### People — M3
 | Method | Path | Permission |
 |---|---|---|
@@ -886,6 +941,90 @@ is about to run out. The daily sweep warns at a month, a week and on lapse,
 then expires it into grace or into read-only. Never deletion: a school that
 lapses may come back, and the children on a bus are not an accounting
 problem.
+
+### The assistant — M23
+
+Mounted at `/assistant`. One question in, one answer out.
+
+| Method | Path | Permission |
+|---|---|---|
+| POST | `/assistant/ask` | `assistant.use` |
+| GET | `/assistant/status` | `assistant.use` |
+| GET | `/assistant/history` | `assistant.use` |
+
+```http
+POST /api/v1/assistant/ask
+{ "question": "who drives VAN-009" }
+
+200 OK
+{
+  "success": true,
+  "data": {
+    "answer": "VAN-009 is driven by Sunil Pawar (+91…) and carries no caretaker — it is a driver-only vehicle.",
+    "path": "RESOLVER",
+    "intent": "WHO_DRIVES",
+    "tool": "get_bus",
+    "modelCalls": 0,
+    "links": [{ "label": "VAN-009", "to": "/buses/BUS-7F3K9Q" }],
+    "data": { "...": "the shaped tool result, for a card" }
+  }
+}
+```
+
+**Three layers, and the first one is the product.** A question meets a
+deterministic resolver before it meets anything else: about twenty-five
+question shapes matched on the sentence, each naming a tool and a template.
+`path: "RESOLVER"` and `modelCalls: 0` is the common case and the intended
+one.
+
+The reason is arithmetic rather than taste. Google's free tier for the flash
+models is set per project and currently reads at a couple of hundred calls a
+*day* for the whole deployment. A conventional tool-calling assistant spends
+two of those per question — one to choose the tool, one to narrate the result
+— which is around 125 questions a day across every tenant. An office exhausts
+that before lunch. So the model answers only what the resolver could not, and
+narration is dropped first when the day's budget runs short.
+
+**No tool reaches a collection.** Each of the nineteen wraps a service that
+already exists, called with `contextFrom(req)` — so the tenant boundary, the
+relationship scope and every permission are enforced in
+`tenantRepository.scope()` exactly as they are for a screen. There is no query
+written anywhere under `services/assistant/`, and no write tool in the
+catalogue at all: the assistant cannot create a trip because no function
+exists that would.
+
+**The declaration set is the security boundary.** A tool whose permission the
+caller does not hold is never described to the model. That is stronger than
+refusing the call afterwards — the model cannot be talked into asking for a
+capability it was never told exists, which is what makes an injected
+instruction in a student's notes field unable to name one. The returned call
+is validated against the same list on the way back.
+
+**Contact details never reach Google.** Phone numbers, email addresses and
+home addresses in a tool result are swapped for opaque tokens (`«c1»`) before
+the payload leaves, and the real values are substituted back after the model
+has written its sentence. Names are not tokenised: they are load-bearing —
+"which bus is Aarav on" cannot be answered by a model that cannot read
+"Aarav" — and the audience for M23 can already read every one of these
+records on a screen. See `tokeniseContacts` in `utils/redact.js`.
+
+**Degrading is a 200, not an error.** With no `GEMINI_API_KEY`, or with the
+day's budget spent, the endpoint still answers everything the resolver knows
+and returns `degraded: "ASSISTANT_UNAVAILABLE"` or
+`"ASSISTANT_QUOTA_EXHAUSTED"` with suggestions. Those two codes map to 200 in
+`ERROR_STATUS` deliberately: the assistant answered, it simply answered
+without the model, and a 503 would make the one path that costs nothing look
+like an outage.
+
+**`requireTenant` on all three routes.** A system administrator may use the
+assistant, but only inside a school they have named — there is no
+cross-tenant question here, and the tools assume one tenant.
+
+`GET /assistant/status` reports `modelEnabled` so a screen can say "reduced
+mode" honestly rather than leaving a user to work out why their phrasing
+suddenly matters. `GET /assistant/history` returns the caller's own recent
+questions, tenant-scoped and TTL-expired after
+`ASSISTANT_THREAD_RETENTION_DAYS`.
 
 ### Platform — M6
 

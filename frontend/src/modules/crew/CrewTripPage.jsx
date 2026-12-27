@@ -141,7 +141,7 @@ export function CrewTripPage() {
     return (
       <EmptyState
         title="No trip assigned"
-        description="There is no trip for you today, or they have all finished. Check with the school office if that looks wrong."
+        description="A trip reaches this screen once the office has created today’s run for your bus and named you on its crew. If you are expecting to drive, ask the office to check the trip’s crew — a trip with nobody named on it shows nothing here."
       />
     );
   }

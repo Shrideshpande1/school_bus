@@ -88,6 +88,30 @@ export function CreateTripsDrawer({ serviceDate: initialDate, onClose, onCreated
       .catch(() => setFleet([]));
   }, []);
 
+  /*
+   * What each bus is still missing, for the date being created.
+   *
+   * The server now refuses a trip with no crew, which is the right rule and a
+   * miserable way to learn it: eight requests, eight conflicts, and a list of
+   * red rows. Asking first turns the same rule into a sentence next to the bus
+   * and a link to the screen that fixes it.
+   */
+  const [readiness, setReadiness] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    setReadiness(null);
+
+    tripsApi
+      .readiness({ serviceDate })
+      .then((data) => live && setReadiness(data))
+      .catch(() => live && setReadiness(null));
+
+    return () => {
+      live = false;
+    };
+  }, [serviceDate]);
+
   useEffect(() => {
     let live = true;
     setAllowOnHoliday(false);
@@ -116,6 +140,7 @@ export function CreateTripsDrawer({ serviceDate: initialDate, onClose, onCreated
 
   const save = useMutation(() => {
     const payload = [...chosen]
+      .filter((busId) => !notReady(busId))
       .map((busId) => {
         const bus = fleet.find((b) => b._id === busId);
 
@@ -174,8 +199,20 @@ export function CreateTripsDrawer({ serviceDate: initialDate, onClose, onCreated
       return next;
     });
 
-  const runnable = [...chosen].filter((id) => routeByBus[id]);
+  const blockersByBus = new Map(
+    (readiness?.buses ?? []).map((b) => [b.busId, b.blockers ?? []]),
+  );
+  const notReady = (busId) => (blockersByBus.get(busId) ?? []).length > 0;
+
+  /*
+   * A bus that cannot run is not in the batch, whatever the checkbox says.
+   * Readiness arrives after the fleet does, so the pre-selection above is made
+   * before this is known — filtering here rather than unticking boxes keeps
+   * the two from fighting while the panel loads.
+   */
+  const runnable = [...chosen].filter((id) => routeByBus[id] && !notReady(id));
   const withoutRoute = fleet?.filter((b) => !routeByBus[b._id]) ?? [];
+  const blockedCount = (fleet ?? []).filter((b) => notReady(b._id)).length;
 
   return (
     <Drawer
@@ -301,20 +338,37 @@ export function CreateTripsDrawer({ serviceDate: initialDate, onClose, onCreated
               </Alert>
             )}
 
+            {blockedCount > 0 && (
+              <Alert
+                variant="warning"
+                title={`${blockedCount} bus${blockedCount === 1 ? '' : 'es'} cannot run yet`}
+              >
+                They are listed below with what is missing. A trip is only created for a bus that
+                has a route and a crew — one without a crew would never reach anybody’s phone.
+              </Alert>
+            )}
+
             <ul className="divide-y divide-gray-100 dark:divide-gray-700">
               {fleet?.map((bus) => (
                 <li key={bus._id} className="flex flex-wrap items-center gap-3 py-2">
                   <Checkbox
                     label={bus.fleetNumber}
-                    checked={chosen.has(bus._id)}
+                    checked={chosen.has(bus._id) && !notReady(bus._id)}
+                    disabled={notReady(bus._id)}
                     onChange={() => toggle(bus._id)}
                     className="min-w-32"
                   />
-                  <span className="min-w-0 flex-1 truncate text-xs text-gray-500 dark:text-gray-400">
-                    {bus.defaultRouteId?.name ?? (
+                  <span className="min-w-0 flex-1 text-xs text-gray-500 dark:text-gray-400">
+                    {notReady(bus._id) ? (
                       <span className="text-status-warn dark:text-status-warn-dk">
-                        No route set
+                        {(blockersByBus.get(bus._id) ?? []).map((b) => b.detail).join(' ')}
                       </span>
+                    ) : (
+                      bus.defaultRouteId?.name ?? (
+                        <span className="text-status-warn dark:text-status-warn-dk">
+                          No route set
+                        </span>
+                      )
                     )}
                   </span>
                 </li>
@@ -383,6 +437,28 @@ function Outcome({ outcome }) {
           );
         })}
       </ul>
+
+      {/*
+        What happens next, said once and in order.
+
+        A trip existing is the middle of the job, not the end of it, and the
+        rest of it happens on somebody else's phone. Without this, the office
+        creates a morning and has no idea why nothing moves — the crew have to
+        sign in and do the vehicle check before any Start button exists.
+      */}
+      {summary.created > 0 && (
+        <Alert variant="info" title="What happens next">
+          <ol className="ml-4 list-decimal space-y-1 text-sm">
+            <li>The driver and caretaker sign in to the crew app on their phones.</li>
+            <li>The driver completes the vehicle check for the bus.</li>
+            <li>
+              <strong>Start trip</strong> then appears for them. Only the crew named on a trip
+              can start it.
+            </li>
+            <li>You can follow it from Live fleet, and the whole run stays on Trips.</li>
+          </ol>
+        </Alert>
+      )}
     </div>
   );
 }

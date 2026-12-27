@@ -30,6 +30,9 @@ const GoogleMapView = lazy(() => import('./GoogleMapView.jsx'));
  * @param {Array}  [props.path]    [{ lat, lng }] the planned route
  * @param {Array}  [props.trail]   [{ lat, lng }] where the bus has actually been
  * @param {string} [props.followBusId] keep this bus centred as it moves
+ * @param {{lat:number,lng:number}|null} [props.pin] a single placed point
+ * @param {(point:{lat:number,lng:number}) => void} [props.onPick] clicking the
+ *   map reports where — used by the address control to place that pin
  */
 export function MapView(props) {
   const Impl = GOOGLE_MAPS_KEY ? GoogleMapView : LeafletMapView;

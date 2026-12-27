@@ -58,6 +58,7 @@ export { SubscriptionRequest } from './SubscriptionRequest.js';
 export { Payment } from './Payment.js';
 export { PlatformSettings } from './PlatformSettings.js';
 export { LocationHistory } from './LocationHistory.js';
+export { AssistantThread } from './AssistantThread.js';
 export { RouteDeviationEvent } from './RouteDeviationEvent.js';
 export { EmergencyEvent } from './EmergencyEvent.js';
 export { VehicleIncident } from './VehicleIncident.js';

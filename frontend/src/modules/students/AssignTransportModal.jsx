@@ -8,10 +8,11 @@ import {
   buses as busesApi,
   routes as routesApi,
   assignments as assignmentsApi,
+  students as studentsApi,
 } from '../../api/resources.js';
 import { useMutation } from '../../hooks/useResource.js';
 import { addToast } from '../../store/uiSlice.js';
-import { Alert, Button, Checkbox, Drawer, Select } from '../../components/ui/index.js';
+import { Alert, Badge, Button, Checkbox, Drawer, Select } from '../../components/ui/index.js';
 
 /**
  * Put a child on a bus.
@@ -51,6 +52,7 @@ export function AssignTransportModal({ student, onClose, onSaved }) {
     register,
     handleSubmit,
     watch,
+    setValue,
     setError,
     formState: { errors },
   } = useForm({
@@ -59,6 +61,31 @@ export function AssignTransportModal({ student, onClose, onSaved }) {
   });
 
   const routeId = watch('routeId');
+  const pickupStopId = watch('pickupStopId');
+
+  /*
+   * Which stops are actually near this child.
+   *
+   * Without it a stop is chosen from a list of names by somebody who may
+   * never have stood on that road, and nothing afterwards ever questions the
+   * choice — the child simply waits at the wrong kerb every morning. The
+   * answer needs a located home, so it is absent far more often than it is
+   * wrong, and an absent answer is said plainly rather than left blank.
+   */
+  const [nearest, setNearest] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+
+    studentsApi
+      .nearestStops(student._id, { limit: 5, ...(routeId ? { routeId } : {}) })
+      .then((data) => live && setNearest(data))
+      .catch(() => live && setNearest({ home: null, stops: [] }));
+
+    return () => {
+      live = false;
+    };
+  }, [student._id, routeId]);
 
   useEffect(() => {
     busesApi
@@ -191,6 +218,18 @@ export function AssignTransportModal({ student, onClose, onSaved }) {
           />
         </div>
 
+        <NearestStops
+          nearest={nearest}
+          chosenStopId={pickupStopId}
+          onChoose={(stop) => {
+            // Both ends, because they are the same stop on all but a handful
+            // of children, and the one that differs is edited straight after.
+            setValue('pickupStopId', stop.stopId, { shouldValidate: true });
+            setValue('dropStopId', stop.stopId, { shouldValidate: true });
+            if (!routeId && stop.route?.id) setValue('routeId', stop.route.id);
+          }}
+        />
+
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium text-gray-700 dark:text-gray-300">Which trips</legend>
           <Checkbox label="Morning" {...register('morningTrip')} />
@@ -206,5 +245,73 @@ export function AssignTransportModal({ student, onClose, onSaved }) {
   );
 }
 
+
+/**
+ * The stops nearest this child's home, and how far each one is.
+ *
+ * A suggestion, never a decision: a road a bus cannot turn into, or a
+ * crossing a six-year-old should not make alone, is not something a distance
+ * knows about. So the list is offered with its numbers shown and the choice
+ * stays with the person reading it.
+ */
+function NearestStops({ nearest, chosenStopId, onChoose }) {
+  if (!nearest) return null;
+
+  if (!nearest.home) {
+    return (
+      <Alert variant="info" title="No home address for this child yet">
+        Add one on the child’s record and the stops nearest their house are suggested here,
+        with the distance to each.
+      </Alert>
+    );
+  }
+
+  if (nearest.stops.length === 0) {
+    return (
+      <Alert variant="info" title="Nothing to compare against yet">
+        None of the stops on this route are placed on the map, so no distance can be worked out.
+      </Alert>
+    );
+  }
+
+  return (
+    <fieldset className="space-y-2 rounded border border-gray-200 p-3 dark:border-gray-700">
+      <legend className="px-1 text-sm font-medium text-gray-700 dark:text-gray-200">
+        Nearest to home
+      </legend>
+
+      <ul className="space-y-1">
+        {nearest.stops.map((stop) => {
+          const chosen = String(stop.stopId) === String(chosenStopId);
+
+          return (
+            <li key={stop.stopId} className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant={chosen ? 'primary' : 'secondary'}
+                onClick={() => onChoose(stop)}
+              >
+                {stop.name}
+              </Button>
+
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                {stop.distanceMeters < 1000
+                  ? `${stop.distanceMeters} m`
+                  : `${(stop.distanceMeters / 1000).toFixed(1)} km`}
+                {stop.route?.name ? ` · ${stop.route.name}` : ''}
+              </span>
+
+              {stop.isSchool && <Badge tone="info">School</Badge>}
+            </li>
+          );
+        })}
+      </ul>
+
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        Straight-line distance from the home address, not walking distance.
+      </p>
+    </fieldset>
+  );
+}
 
 export default AssignTransportModal;

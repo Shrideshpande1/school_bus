@@ -108,6 +108,27 @@ export const trackingLimiter = rateLimit({
   store: store(),
 });
 
+/**
+ * The assistant (`M23`).
+ *
+ * Tighter than the baseline, and for a different reason than every other
+ * limiter in this file. The others protect our own CPU, which is elastic.
+ * This one stands in front of a third party's daily quota, which is not: a
+ * script in a loop would not slow the product down, it would spend the whole
+ * school's allowance for the day in under a minute and leave the office with
+ * nothing until tomorrow.
+ *
+ * Per user, not per IP — a staff room behind one address is normal, and the
+ * budget being protected is spent per person asking.
+ */
+export const assistantLimiter = rateLimit({
+  ...base,
+  windowMs: 60_000,
+  limit: 12,
+  keyGenerator: (req) => `ask:${req.user?.id ?? ipKey(req.ip)}`,
+  store: store(),
+});
+
 /** Write-heavy admin endpoints. */
 export const writeLimiter = rateLimit({
   ...base,

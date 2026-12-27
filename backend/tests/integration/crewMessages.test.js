@@ -33,6 +33,7 @@ import { Student } from '../../src/models/Student.js';
 import { Teacher } from '../../src/models/Teacher.js';
 import { Caretaker } from '../../src/models/Caretaker.js';
 import { Bus } from '../../src/models/Bus.js';
+import { Driver } from '../../src/models/Driver.js';
 import { Route } from '../../src/models/Route.js';
 import { User } from '../../src/models/User.js';
 import { AuditLog } from '../../src/models/AuditLog.js';
@@ -101,6 +102,25 @@ async function buildRun(schoolId) {
     },
   ]);
 
+  /*
+   * Both buses come crewed: a trip is refused without a driver, and without a
+   * caretaker on a vehicle that carries one. The second run still proves the
+   * trip boundary — it is a different crew, not an absent one.
+   */
+  const driver = await Driver.create({
+    schoolId,
+    firstName: 'Rahul',
+    lastName: 'Patil',
+    phone: '+91 93000 10001',
+  });
+
+  const otherCaretaker = await Caretaker.create({
+    schoolId,
+    firstName: 'Kavita',
+    lastName: 'Deshmukh',
+    phone: '+91 93000 20002',
+  });
+
   const [bus, otherBus] = await Bus.create([
     {
       schoolId,
@@ -154,14 +174,17 @@ async function buildRun(schoolId) {
     busId: bus._id,
     routeId: route._id,
     tripType: TRIP_TYPE.MORNING,
+    driverId: driver._id,
     caretakerId: caretakerRecord._id,
   });
 
-  /** A second run, with no crew, to prove the trip boundary. */
+  /** A second run, crewed by somebody else, to prove the trip boundary. */
   const { trip: otherTrip } = await createTrip(localCtx, {
     busId: otherBus._id,
     routeId: route._id,
     tripType: TRIP_TYPE.MORNING,
+    driverId: driver._id,
+    caretakerId: otherCaretaker._id,
   });
 
   return { klass, trip, otherTrip, bus, childA, childB, parentUser, otherParent, teacherUser };

@@ -77,6 +77,21 @@ const schema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
 
   /*
+   * Server-side Google Maps key, for turning an address into a point
+   * (`SC-30`).
+   *
+   * Separate from the browser's `VITE_GOOGLE_MAPS_API_KEY`, and it must be:
+   * a key shipped to a browser is readable by anyone who views source, so it
+   * is restricted by referrer and cannot be used for a server call. This one
+   * stays here and is restricted by IP.
+   *
+   * Absent, geocoding is simply off. Addresses are still stored and a school
+   * places the pin on a map by hand, which is the fallback a small town needs
+   * anyway — no geocoder knows where the third lane behind the temple is.
+   */
+  GOOGLE_MAPS_SERVER_KEY: z.string().optional(),
+
+  /*
    * WEB PUSH (`PL-11`) — optional on the same terms as Google above.
    *
    * Without a key pair the app boots, the inbox and the live socket work
@@ -101,6 +116,66 @@ const schema = z.object({
    * Firefox's push endpoint rejects a subscription outright without one.
    */
   VAPID_SUBJECT: z.string().default('mailto:ops@schooltransport.example'),
+
+  /*
+   * ASSISTANT (`M23`) — optional on exactly the same terms as Google and
+   * VAPID above. Blank disables the model, and the application still runs:
+   * the deterministic resolver answers the question shapes it knows, the
+   * planner is never reached, and the UI says the assistant is in its
+   * reduced mode rather than pretending to be broken.
+   *
+   * Get a free key at https://aistudio.google.com/apikey
+   *
+   * Treat it as a secret. It is never logged, never sent to a client, and
+   * `GET /api/v1/` reports only the boolean `assistant` flag derived below.
+   */
+  GEMINI_API_KEY: z.string().optional(),
+  /**
+   * The model to call.
+   *
+   * A variable rather than a constant, and this default has already been
+   * wrong once: `gemini-2.5-flash` was the obvious choice and Google had
+   * retired it for new keys, answering 404 with "no longer available to new
+   * users". A model name baked into a service is a redeploy the day that
+   * happens, which is why it is here.
+   *
+   * List what a key can actually serve:
+   *   curl -H "x-goog-api-key: $GEMINI_API_KEY" \
+   *     https://generativelanguage.googleapis.com/v1beta/models
+   */
+  GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
+  /** Milliseconds. A question nobody has answered in this long is a dead one. */
+  GEMINI_TIMEOUT_MS: int(12_000, { min: 1000, max: 60_000 }),
+
+  /**
+   * Whether the composer may spend a second model call to narrate an answer.
+   *
+   *   auto    narrate only while the day's budget is above its floor
+   *   never   templates only — the assistant costs nothing and still works
+   *   always  narrate whenever the planner ran; for a paid key
+   *
+   * `auto` is the default because the free tier is small enough that the
+   * difference between one call per question and two is the difference
+   * between a working day and a dead one by eleven o'clock.
+   */
+  ASSISTANT_NARRATE: z.enum(['auto', 'never', 'always']).default('auto'),
+  /**
+   * Model calls allowed per day, across the whole deployment.
+   *
+   * Defaults low on purpose. Google does not publish a fixed free-tier table
+   * and sets it per project; recent readings for flash models are around 250
+   * requests a day and some projects see far less. Set this to *your* real
+   * ceiling from AI Studio — it is a budget we enforce ourselves so that the
+   * failure is a graceful fall back to the resolver rather than a 429 from
+   * Google in front of a user.
+   */
+  ASSISTANT_DAILY_MODEL_CALLS: int(200, { min: 0 }),
+  /** Model calls one school may spend per day. Stops one tenant eating it all. */
+  ASSISTANT_SCHOOL_DAILY_MODEL_CALLS: int(60, { min: 0 }),
+  /** Below this share of the daily budget remaining, `auto` stops narrating. */
+  ASSISTANT_NARRATE_FLOOR_RATIO: z.coerce.number().min(0).max(1).default(0.35),
+  /** How long an answered question is kept for audit and for the history pane. */
+  ASSISTANT_THREAD_RETENTION_DAYS: int(30, { min: 1, max: 365 }),
 
   // SECURITY
   RATE_LIMIT_WINDOW_MS: int(60_000, { min: 1000 }),
@@ -241,6 +316,19 @@ if (Boolean(raw.VAPID_PUBLIC_KEY) !== Boolean(raw.VAPID_PRIVATE_KEY)) {
     'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set together, or both left unset to disable web push.',
   );
 }
+/**
+ * A per-school budget above the platform's own is a typo, not a policy.
+ *
+ * It would read as "each school may spend 60" while the first school to ask
+ * 200 questions silently exhausts every other school's share. Caught here
+ * rather than discovered as a second tenant's assistant going quiet.
+ */
+if (raw.ASSISTANT_SCHOOL_DAILY_MODEL_CALLS > raw.ASSISTANT_DAILY_MODEL_CALLS) {
+  crossChecks.push(
+    'ASSISTANT_SCHOOL_DAILY_MODEL_CALLS must not exceed ASSISTANT_DAILY_MODEL_CALLS.',
+  );
+}
+
 /** An s3 driver with no bucket would fail at the first upload, not at boot. */
 if (raw.STORAGE_DRIVER === 's3' && !(raw.STORAGE_S3_BUCKET && raw.STORAGE_S3_REGION)) {
   crossChecks.push('STORAGE_DRIVER=s3 requires STORAGE_S3_BUCKET and STORAGE_S3_REGION.');
@@ -300,6 +388,28 @@ export const env = Object.freeze({
 
   /** Nor is web push. Resolved once; nothing downstream tests the keys itself. */
   pushEnabled: Boolean(raw.VAPID_PUBLIC_KEY && raw.VAPID_PRIVATE_KEY),
+
+  /** Nor is geocoding: without a key, a point is placed by hand on a map. */
+  geocodingEnabled: Boolean(raw.GOOGLE_MAPS_SERVER_KEY),
+
+  /**
+   * The assistant, resolved once (`M23`).
+   *
+   * `enabled` is always true — the resolver needs nothing. `modelEnabled` is
+   * the one that depends on a key, and it is the only thing any caller tests.
+   */
+  assistant: Object.freeze({
+    enabled: true,
+    modelEnabled: Boolean(raw.GEMINI_API_KEY),
+    apiKey: raw.GEMINI_API_KEY,
+    model: raw.GEMINI_MODEL,
+    timeoutMs: raw.GEMINI_TIMEOUT_MS,
+    narrate: raw.ASSISTANT_NARRATE,
+    dailyCalls: raw.ASSISTANT_DAILY_MODEL_CALLS,
+    schoolDailyCalls: raw.ASSISTANT_SCHOOL_DAILY_MODEL_CALLS,
+    narrateFloorRatio: raw.ASSISTANT_NARRATE_FLOOR_RATIO,
+    retentionDays: raw.ASSISTANT_THREAD_RETENTION_DAYS,
+  }),
 
   /** Resolved once: everything downstream asks the seam, not the variable. */
   storage: Object.freeze({

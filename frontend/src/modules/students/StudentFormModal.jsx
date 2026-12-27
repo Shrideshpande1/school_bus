@@ -4,10 +4,17 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useDispatch } from 'react-redux';
 
-import { parents as parentsApi, students as studentsApi } from '../../api/resources.js';
+import {
+  parents as parentsApi,
+  students as studentsApi,
+  users as usersApi,
+} from '../../api/resources.js';
 import { useMutation } from '../../hooks/useResource.js';
 import { addToast } from '../../store/uiSlice.js';
 import {
+  AddressFields,
+  addressFromApi,
+  addressPayload,
   Alert,
   Button,
   Checkbox,
@@ -60,6 +67,63 @@ export function StudentFormModal({ student, classOptions, onClose, onSaved }) {
   const [creatingParent, setCreatingParent] = useState(false);
   const [linkFailures, setLinkFailures] = useState([]);
 
+  /*
+   * Where the child lives.
+   *
+   * It is held apart from the form fields because it is an object, and
+   * because it is not read by the list this drawer was opened from — a home
+   * address is not something to hand out a hundred at a time. On edit the
+   * single read fetches it, and until that returns nothing is sent for the
+   * address, so a slow network cannot blank one that is already recorded.
+   */
+  const [homeAddress, setHomeAddress] = useState({});
+  const [loadedAddress, setLoadedAddress] = useState(!isEdit);
+  const [copying, setCopying] = useState(false);
+
+  useEffect(() => {
+    if (!isEdit) return;
+    let live = true;
+
+    studentsApi
+      .getDetailed(student._id)
+      .then((full) => {
+        if (!live) return;
+        setHomeAddress(addressFromApi(full?.homeAddress));
+        setLoadedAddress(true);
+      })
+      .catch(() => live && setLoadedAddress(false));
+
+    return () => {
+      live = false;
+    };
+  }, [isEdit, student?._id]);
+
+  /**
+   * Take the address from a linked parent.
+   *
+   * The server already does this for a child saved with no address of their
+   * own, but only on the way in and only once. A school that is looking at
+   * the form wants to see the address before it saves, and wants to change a
+   * flat number afterwards — so the copy is offered here as well, filled in
+   * and still editable rather than inherited invisibly.
+   */
+  const copyFromParent = async () => {
+    const [firstParentId] = parentIds;
+    if (!firstParentId) return;
+
+    setCopying(true);
+    try {
+      const parent = await usersApi.get(firstParentId);
+      if (parent?.address) setHomeAddress(addressFromApi(parent.address));
+    } catch {
+      dispatch(
+        addToast({ message: 'That parent’s address could not be read.', variant: 'warning' }),
+      );
+    } finally {
+      setCopying(false);
+    }
+  };
+
   const loadParents = useCallback(
     () =>
       parentsApi
@@ -98,7 +162,10 @@ export function StudentFormModal({ student, classOptions, onClose, onSaved }) {
   const sections = classOptions.find((c) => c.value === selectedClassId)?.sections ?? [];
 
   const save = useMutation((values) => {
-    const payload = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ''));
+    const payload = {
+      ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '')),
+      ...(loadedAddress ? { homeAddress: addressPayload(homeAddress) } : {}),
+    };
     return isEdit ? studentsApi.update(student._id, payload) : studentsApi.create(payload);
   });
 
@@ -241,6 +308,26 @@ export function StudentFormModal({ student, classOptions, onClose, onSaved }) {
           label="Uses school transport"
           hint="Clear this for a child who makes their own way to school."
           {...register('usesTransport')}
+        />
+
+        {/*
+          The home address, and the point on the map that goes with it. It is
+          what a pick-up stop is chosen against: without it nobody can say
+          whether this child's stop is the nearest one or half a mile away.
+        */}
+        <AddressFields
+          label="Home address"
+          hint="Where the child is collected from. Left blank, a linked parent’s address is used."
+          value={homeAddress}
+          onChange={setHomeAddress}
+          disabled={isEdit && !loadedAddress}
+          action={
+            parentIds.length > 0 ? (
+              <Button size="sm" variant="secondary" onClick={copyFromParent} loading={copying}>
+                Copy from parent
+              </Button>
+            ) : null
+          }
         />
 
         {/* ------------------------------------------------------- parents */}

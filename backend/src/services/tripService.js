@@ -19,10 +19,13 @@ import { Trip } from '../models/Trip.js';
 import { TripStudent } from '../models/TripStudent.js';
 import { Bus } from '../models/Bus.js';
 import { Route } from '../models/Route.js';
+import { Driver } from '../models/Driver.js';
+import { Caretaker } from '../models/Caretaker.js';
 import { School } from '../models/School.js';
 import { RouteStop } from '../models/RouteStop.js';
 import { studentsOnBus } from './transportAssignmentService.js';
 import { isTransportHoliday } from './calendarService.js';
+import { fleetReadiness } from './dayReadinessService.js';
 import { recordAudit } from './auditService.js';
 import { mayWorkManifest } from './crewAuthority.js';
 import { AppError, notFound, conflict, invalidTripTransition, reconciliationIncomplete } from '../errors/AppError.js';
@@ -309,27 +312,39 @@ export async function ensureDayTrips(ctx, { serviceDate, req } = {}) {
    * hand is the honest outcome.
    */
   const already = await Trip.countDocuments({ schoolId: ctx.schoolId, serviceDate: day });
-  if (already > 0) return { created: 0, skipped: 'already-provisioned', serviceDate: day };
+
+  if (already > 0) {
+    const repaired = await adoptCrewFromFleet(ctx, day);
+    return { created: 0, repaired, skipped: 'already-provisioned', serviceDate: day };
+  }
 
   const buses = await Bus.find({
     schoolId: ctx.schoolId,
     status: { $in: [BUS_STATUS.AVAILABLE, BUS_STATUS.ASSIGNED] },
     defaultRouteId: { $ne: null },
   })
-    .select('_id defaultRouteId defaultDriverId defaultCaretakerId crewMode')
+    .select('_id fleetNumber defaultRouteId defaultDriverId defaultCaretakerId crewMode')
     .lean();
 
   let created = 0;
+  const notReady = [];
 
   for (const bus of buses) {
     const driverOnly = (bus.crewMode ?? CREW_MODE.DRIVER_AND_CARETAKER) === CREW_MODE.DRIVER_ONLY;
 
     /*
-     * A one-person van with no default driver has nobody who can record
-     * attendance, and `createTrip` refuses it. Skipping here keeps that
-     * refusal out of the log on every read of every morning.
+     * A bus whose crew is not set yet produces nothing.
+     *
+     * It used to produce a trip with `driverId: null`, which is worse than
+     * producing nothing: the office saw a scheduled run on the board and the
+     * crew saw an empty day, and the two views never disagreed out loud. A
+     * missing row is at least visibly missing, and `fleetReadiness` names the
+     * bus and the person who has to be added.
      */
-    if (driverOnly && !bus.defaultDriverId) continue;
+    if (!bus.defaultDriverId || (!driverOnly && !bus.defaultCaretakerId)) {
+      notReady.push(bus.fleetNumber);
+      continue;
+    }
 
     for (const tripType of [TRIP_TYPE.MORNING, TRIP_TYPE.AFTERNOON]) {
       try {
@@ -368,7 +383,129 @@ export async function ensureDayTrips(ctx, { serviceDate, req } = {}) {
     log.info({ schoolId: String(ctx.schoolId), serviceDate: day, created }, 'Provisioned a day');
   }
 
-  return { created, skipped: null, serviceDate: day };
+  if (notReady.length > 0) {
+    log.info(
+      { schoolId: String(ctx.schoolId), serviceDate: day, notReady },
+      'Buses skipped for the day: crew not set',
+    );
+  }
+
+  return { created, repaired: 0, notReady, skipped: null, serviceDate: day };
+}
+
+/**
+ * Give a crewless trip the bus's crew.
+ *
+ * The order a school sets itself up in is not the order the code wanted. A
+ * bus is created, the day provisions itself from it, and the driver is hired
+ * and attached an hour later — by which time the trips exist and carry
+ * nobody. Until this ran, that was unrecoverable from the UI: there is one
+ * trip per bus per day per direction by unique index, so the office could
+ * neither re-crew the trip nor replace it.
+ *
+ * So a scheduled trip with no crew adopts whatever the bus says now. Only
+ * `SCHEDULED`, and only where the field is empty — a trip that has started,
+ * or one somebody crewed deliberately, is never rewritten. Idempotent, and
+ * cheap enough to sit on the read that already provisions the day.
+ */
+async function adoptCrewFromFleet(ctx, day) {
+  const orphans = await Trip.find({
+    schoolId: ctx.schoolId,
+    serviceDate: day,
+    status: TRIP_STATUS.SCHEDULED,
+    $or: [{ driverId: null }, { caretakerId: null, crewMode: CREW_MODE.DRIVER_AND_CARETAKER }],
+  })
+    .select('busId driverId caretakerId crewMode publicId')
+    .lean();
+
+  if (orphans.length === 0) return 0;
+
+  const buses = await Bus.find({
+    schoolId: ctx.schoolId,
+    _id: { $in: orphans.map((t) => t.busId) },
+  })
+    .select('fleetNumber crewMode defaultDriverId defaultCaretakerId')
+    .lean();
+
+  const busById = new Map(buses.map((b) => [String(b._id), b]));
+  let repaired = 0;
+
+  for (const trip of orphans) {
+    const bus = busById.get(String(trip.busId));
+    if (!bus) continue;
+
+    const driverOnly = (trip.crewMode ?? bus.crewMode) === CREW_MODE.DRIVER_ONLY;
+    const patch = {};
+
+    if (!trip.driverId && bus.defaultDriverId) patch.driverId = bus.defaultDriverId;
+    if (!driverOnly && !trip.caretakerId && bus.defaultCaretakerId) {
+      patch.caretakerId = bus.defaultCaretakerId;
+    }
+
+    if (Object.keys(patch).length === 0) continue;
+
+    await Trip.updateOne(
+      { _id: trip._id, status: TRIP_STATUS.SCHEDULED },
+      {
+        $set: patch,
+        $push: {
+          timeline: {
+            type: 'TRIP_CREW_ASSIGNED',
+            message: `Crew taken from ${bus.fleetNumber}`,
+            at: new Date(),
+          },
+        },
+      },
+    );
+
+    repaired += 1;
+  }
+
+  if (repaired > 0) {
+    log.info(
+      { schoolId: String(ctx.schoolId), serviceDate: day, repaired },
+      'Crewless trips adopted the fleet’s crew',
+    );
+  }
+
+  return repaired;
+}
+
+/**
+ * The day, as the office needs to see it before it starts.
+ *
+ * One call behind one screen: which buses can run, what each one is missing,
+ * which trips already exist, and which of those nobody is crewed on. The
+ * repair runs first, so the screen never reports a problem that this read has
+ * already fixed.
+ */
+export async function dayReadiness(ctx, { serviceDate } = {}) {
+  const school = await School.findById(ctx.schoolId)
+    .select('timezone settings.autoCreateTrips settings.operatingDays')
+    .lean();
+
+  const day = serviceDate
+    ? toServiceDate(serviceDate)
+    : localCalendarDate(new Date(), school?.timezone);
+
+  const repaired = await adoptCrewFromFleet(ctx, day);
+  const [readiness, { holiday, name }] = await Promise.all([
+    fleetReadiness(ctx, day),
+    isTransportHoliday(ctx.schoolId, day),
+  ]);
+
+  const operatingDays = school?.settings?.operatingDays ?? [1, 2, 3, 4, 5];
+
+  return {
+    ...readiness,
+    repaired,
+    holiday: holiday ? name : null,
+    // A Saturday at a five-day school produces no trips, and that is a
+    // setting rather than a fault — said plainly, because an empty board with
+    // no explanation reads as a broken product.
+    operatingDay: operatingDays.includes(day.getUTCDay()),
+    autoCreate: school?.settings?.autoCreateTrips !== false,
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -422,7 +559,7 @@ export async function createTrip(ctx, params, { req, allowOnHoliday = false } = 
   return inTransaction(async (session) => {
     const [bus, route, school] = await Promise.all([
       Bus.findOne({ _id: busId, schoolId: ctx.schoolId })
-        .select('fleetNumber status capacity crewMode defaultDriverId')
+        .select('fleetNumber status capacity crewMode defaultDriverId defaultCaretakerId')
         .session(session)
         .lean(),
       Route.findOne({ _id: routeId, schoolId: ctx.schoolId })
@@ -462,11 +599,39 @@ export async function createTrip(ctx, params, { req, allowOnHoliday = false } = 
      * here, where it is still a form the office can correct, rather than at
      * half past six in the morning on a kerb.
      */
-    const tripDriverId = driverId ?? (driverOnly ? bus.defaultDriverId ?? null : null);
+    const tripDriverId = driverId ?? bus.defaultDriverId ?? null;
+    const tripCaretakerId = driverOnly ? null : (caretakerId ?? bus.defaultCaretakerId ?? null);
 
-    if (driverOnly && !tripDriverId) {
+    /*
+     * A trip is crewed, or it is not created.
+     *
+     * This used to be enforced only for a one-person van, and the gap was the
+     * product's worst failure. `crewTripsToday` finds a crew member's work by
+     * matching `driverId` or `caretakerId` against their staff record, so a
+     * trip with neither belongs to nobody: it exists on the office's board,
+     * it never appears on any phone, and the driver standing at the bus has
+     * no vehicle check and no start button. There is no screen that explains
+     * that, because from every screen's point of view nothing is wrong.
+     *
+     * The office is told here instead, while it is still a form they can
+     * correct, and told which person is missing rather than that "the trip is
+     * invalid".
+     */
+    if (!tripDriverId) {
       throw conflict(
-        `${bus.fleetNumber} runs with a driver only, so the trip needs a driver — nobody else can record attendance on it.`,
+        driverOnly
+          ? `${bus.fleetNumber} runs with a driver only, so the trip needs a driver — nobody else can record attendance on it.`
+          : `${bus.fleetNumber} needs a driver before a trip can be created. Set one on the bus, or choose one here.`,
+        ERROR_CODES.CONFLICT,
+        { missing: 'DRIVER', busId: String(bus._id), fleetNumber: bus.fleetNumber },
+      );
+    }
+
+    if (!driverOnly && !tripCaretakerId) {
+      throw conflict(
+        `${bus.fleetNumber} carries a caretaker, so the trip needs one — the driver may not work the manifest on this vehicle.`,
+        ERROR_CODES.CONFLICT,
+        { missing: 'CARETAKER', busId: String(bus._id), fleetNumber: bus.fleetNumber },
       );
     }
 
@@ -495,7 +660,7 @@ export async function createTrip(ctx, params, { req, allowOnHoliday = false } = 
           busId,
           routeId,
           driverId: tripDriverId,
-          caretakerId: caretakerId ?? null,
+          caretakerId: tripCaretakerId,
           /*
            * Frozen with the capacity and the timetable below, and for a
            * stronger reason than either: this is the record of who was
@@ -681,6 +846,24 @@ export async function startTrip(ctx, tripId, { location, req } = {}) {
    * checklist" is something a crew member can act on, where "SCHEDULED cannot
    * become IN_TRANSIT" is not.
    */
+  /*
+   * Crew first, because an uncrewed trip is not a trip anybody can run: there
+   * is no driver to hold responsible for the vehicle check and, on a bus that
+   * carries one, nobody permitted to mark a child aboard. `createTrip` refuses
+   * to make one — this catches the rows that predate that rule.
+   */
+  const driverOnlyTrip = trip.crewMode === CREW_MODE.DRIVER_ONLY;
+
+  if (!trip.driverId || (!driverOnlyTrip && !trip.caretakerId)) {
+    throw conflict(
+      'This trip has no crew assigned. The school office must assign a driver'
+        + (driverOnlyTrip ? '' : ' and a caretaker')
+        + ' before it can start.',
+      ERROR_CODES.CONFLICT,
+      { missing: !trip.driverId ? 'DRIVER' : 'CARETAKER' },
+    );
+  }
+
   const school = await School.findById(ctx.schoolId).select('settings').lean();
 
   if (school?.settings?.requireVehicleChecklist && !trip.checklistCompletedAt) {
@@ -741,6 +924,87 @@ export async function startTrip(ctx, tripId, { location, req } = {}) {
     req,
     schoolId: ctx.schoolId,
     target: { type: 'Trip', id: trip._id, publicId: trip.publicId },
+  });
+
+  return trip.toObject();
+}
+
+/**
+ * Put a crew on a trip, or change the one it has.
+ *
+ * The missing half of the day's setup. A trip's crew was decided once, when
+ * it was created, and could never be corrected: a driver off sick, a bus
+ * re-crewed at the last minute, or — the case that made this urgent — a trip
+ * provisioned before anybody had been hired. The unique index on
+ * `(schoolId, busId, serviceDate, tripType)` means the office cannot work
+ * around it by creating a second trip either.
+ *
+ * Only before the wheels turn. Once a trip is running, the crew on it is the
+ * crew who took the children, and that is a record rather than a plan: a
+ * boarding already recorded names the person who recorded it, and rewriting
+ * the roster underneath it would make the two disagree.
+ */
+export async function assignCrew(ctx, tripId, { driverId, caretakerId } = {}, { req } = {}) {
+  const trip = await findTripDoc(ctx, tripId);
+
+  if (trip.status !== TRIP_STATUS.SCHEDULED) {
+    throw conflict(
+      `This trip is ${trip.status.toLowerCase().replace('_', ' ')}. Crew can only be changed before it starts.`,
+    );
+  }
+
+  const driverOnly = trip.crewMode === CREW_MODE.DRIVER_ONLY;
+
+  if (driverOnly && caretakerId) {
+    throw conflict(
+      'This trip runs with a driver only. Change the bus’s crew mode before assigning a caretaker.',
+    );
+  }
+
+  const nextDriverId = driverId ?? trip.driverId ?? null;
+  const nextCaretakerId = driverOnly ? null : (caretakerId ?? trip.caretakerId ?? null);
+
+  if (!nextDriverId) throw conflict('A trip needs a driver.');
+  if (!driverOnly && !nextCaretakerId) {
+    throw conflict('This bus carries a caretaker, so the trip needs one.');
+  }
+
+  /*
+   * Both must exist in this school. The ids arrive from a form, and a trip
+   * pointing at another tenant's driver would be a tenant leak the crew app
+   * would then act on.
+   */
+  const [driver, caretaker] = await Promise.all([
+    Driver.findOne({ _id: nextDriverId, schoolId: ctx.schoolId }).select('firstName lastName status').lean(),
+    nextCaretakerId
+      ? Caretaker.findOne({ _id: nextCaretakerId, schoolId: ctx.schoolId }).select('firstName lastName status').lean()
+      : null,
+  ]);
+
+  if (!driver) throw notFound('Driver');
+  if (nextCaretakerId && !caretaker) throw notFound('Caretaker');
+
+  const named = (p) => `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim();
+  const crewLabel = [driver && named(driver), caretaker && named(caretaker)].filter(Boolean).join(' and ');
+
+  trip.driverId = nextDriverId;
+  trip.caretakerId = nextCaretakerId;
+
+  trip.addTimeline({
+    type: 'TRIP_CREW_ASSIGNED',
+    message: `Crew set to ${crewLabel}`,
+    actorId: req?.user?.id,
+    actorName: req?.user?.fullName,
+  });
+
+  await trip.save();
+
+  await recordAudit({
+    action: AUDIT_ACTION.TRIP_CREW_ASSIGNED,
+    req,
+    schoolId: ctx.schoolId,
+    target: { type: 'Trip', id: trip._id, publicId: trip.publicId },
+    context: { crew: crewLabel },
   });
 
   return trip.toObject();
@@ -909,7 +1173,9 @@ export default {
   getTrip,
   crewTripsToday,
   ensureDayTrips,
+  dayReadiness,
   createTrip,
+  assignCrew,
   submitChecklist,
   startTrip,
   reconcile,

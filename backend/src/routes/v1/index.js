@@ -27,6 +27,7 @@ import schoolRoutes from './school.routes.js';
 import dashboardRoutes from './dashboard.routes.js';
 import reportRoutes from './reports.routes.js';
 import orgChartRoutes from './orgChart.routes.js';
+import assistantRoutes from './assistant.routes.js';
 import platformRoutes from './platform.routes.js';
 import { env } from '../../config/env.js';
 
@@ -40,7 +41,19 @@ router.get('/', (_req, res) =>
       name: 'School Bus Management API',
       version: 'v1',
       environment: env.NODE_ENV,
-      features: { googleAuth: env.googleEnabled, webPush: env.pushEnabled },
+      features: {
+        googleAuth: env.googleEnabled,
+        webPush: env.pushEnabled,
+        /*
+         * Two flags, not one. The assistant is always on — its deterministic
+         * resolver needs no key — and the model behind it is optional. A
+         * single boolean would make a deployment with no key look like a
+         * deployment with no assistant, which is the wrong thing to tell a
+         * client that has a perfectly usable reduced mode available to it.
+         */
+        assistant: true,
+        assistantModel: env.assistant.modelEnabled,
+      },
     },
   }),
 );
@@ -57,6 +70,13 @@ router.use('/auth', authRoutes);
  * demanded of it.
  */
 router.use('/platform', platformRoutes);
+
+/*
+ * Before the root-mounted routers for the same reason `platform` is: those
+ * apply `requireTenant` at router level, which in Express runs for every path
+ * under their mount. This router applies its own, per route.
+ */
+router.use('/assistant', assistantRoutes);
 
 /*
  * And before them for a third reason: a signed download link carries its own

@@ -12,6 +12,9 @@ import { usePermission } from '../../hooks/useAuth.js';
 import { addToast } from '../../store/uiSlice.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
 import {
+  AddressFields,
+  addressFromApi,
+  addressPayload,
   Alert,
   Button,
   Card,
@@ -55,7 +58,17 @@ export function SettingsPage() {
     if (data) {
       setForm({
         name: data.name ?? '',
-        city: data.address?.city ?? '',
+        address: addressFromApi({
+          ...(data.address ?? {}),
+          /*
+           * The campus point lives at the top of the school document, not
+           * inside its address — it predates the shared address shape and
+           * every map in the product reads it there. The form treats the two
+           * as one field, and `save` puts them back where they belong.
+           */
+          location: data.location,
+          locationSource: data.locationSource,
+        }),
         timezone: data.timezone ?? '',
         primaryContactName: data.primaryContact?.name ?? '',
         primaryContactPhone: data.primaryContact?.phone ?? '',
@@ -70,7 +83,11 @@ export function SettingsPage() {
     schoolApi.update({
       name: form.name,
       timezone: form.timezone,
-      address: { city: form.city },
+      ...(() => {
+        const { location, ...text } = addressPayload(form.address) ?? {};
+        // `undefined` leaves the pin alone; `null` is somebody removing it.
+        return { address: text, ...(location === undefined ? {} : { location }) };
+      })(),
       primaryContact: { name: form.primaryContactName, phone: form.primaryContactPhone },
       emergencyContact: { name: form.emergencyContactName, phone: form.emergencyContactPhone },
       settings: {
@@ -147,16 +164,28 @@ export function SettingsPage() {
           <CardHeader title="School" />
           <CardBody className="space-y-4">
             <Input label="Name" value={form.name} onChange={set('name')} disabled={!editable} />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Input label="City" value={form.city} onChange={set('city')} disabled={!editable} />
-              <Input
-                label="Time zone"
-                hint="Service dates and trip times are read in this zone."
-                value={form.timezone}
-                onChange={set('timezone')}
-                disabled={!editable}
-              />
-            </div>
+
+            <Input
+              label="Time zone"
+              hint="Service dates and trip times are read in this zone."
+              value={form.timezone}
+              onChange={set('timezone')}
+              disabled={!editable}
+            />
+
+            {/*
+              The campus, and the point every run begins and ends at. Until
+              this pin exists nothing can be measured against the school —
+              not where a route ends, not how far a child lives from their
+              stop — which is why the readiness panel on Trips asks for it.
+            */}
+            <AddressFields
+              label="Campus address"
+              hint="Where the buses start and finish. The pin is the gate they actually pull into."
+              value={form.address}
+              onChange={(address) => setForm((held) => ({ ...held, address }))}
+              disabled={!editable}
+            />
           </CardBody>
         </Card>
 

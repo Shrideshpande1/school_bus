@@ -91,3 +91,37 @@ AuditService
 ErrorLogService
 DocumentService
 ReportService
+AssistantService
+
+## The assistant — M23
+
+A question-answering layer over everything above, for the office and the
+platform. Three layers, in the order a question meets them:
+
+```
+question
+   │
+   ├─ 1. Resolver   22 question shapes matched on the sentence   0 model calls
+   │        ↓ no match
+   ├─ 2. Planner    Gemini, given only the tools the asker may use   1 call
+   │        ↓ the tool runs under the caller's own ctx
+   └─ 3. Composer   a template, or narration if the budget allows   0 or 1
+                                   ↓
+                     answer + deep links to the owning screens
+```
+
+**It adds no data access.** Each of the nineteen tools in
+`services/assistant/tools.js` wraps a service that already exists and is called
+with `contextFrom(req)`, so the tenant boundary, the relationship scope and
+every permission are enforced in `TenantRepository.scope()` exactly where they
+are enforced for a screen. No query is written under `services/assistant/`, and
+there is no write tool in the catalogue.
+
+**The resolver is the product, not an optimisation.** The free tier it was built
+against is counted in a couple of hundred model calls a day for the whole
+deployment, which a two-call-per-question design exhausts in an hour. Everything
+the resolver recognises costs nothing and works with no key configured at all.
+
+`services/llm/geminiClient.js` is the only file that talks to Google. The key is
+optional on the same terms as Google sign-in and web push: absent, the
+application boots and the assistant runs in its reduced mode.

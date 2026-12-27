@@ -17,6 +17,7 @@ import { useRecord } from '../../hooks/useResource.js';
 import { usePermission } from '../../hooks/useAuth.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
 import { CreateTripsDrawer } from './CreateTripsDrawer.jsx';
+import { DayReadiness } from './DayReadiness.jsx';
 import { TripMessages } from './TripMessages.jsx';
 import {
   Alert,
@@ -69,6 +70,16 @@ export function TripsPage() {
 
   return (
     <div className="space-y-4">
+      {/*
+        The day's setup, above the day's runs.
+
+        Deliberately first and always open. The failure it exists to catch is
+        silent everywhere else — a trip with no crew looks like an ordinary row
+        in the list below — so it cannot be something an office has to know to
+        go and look for.
+      */}
+      <DayReadiness serviceDate={serviceDate} onChanged={reload} />
+
       {/*
         Not a `DataTable` — a trip row is a summary with its own controls, not a
         grid of fields — but the same box, so it reads as the other lists do.
@@ -170,6 +181,18 @@ export function TripsPage() {
                       {trip.reconciliation?.completedCleanly === false && (
                         <Badge tone="danger" dot>
                           Override
+                        </Badge>
+                      )}
+
+                      {/*
+                        A trip nobody is on. It reads as a normal scheduled run
+                        everywhere else, and it is the one row in this list that
+                        cannot possibly happen — so it is marked here too, not
+                        only in the panel above.
+                      */}
+                      {trip.status === 'SCHEDULED' && !trip.driverId && (
+                        <Badge tone="danger" dot>
+                          No crew
                         </Badge>
                       )}
                       <StatusBadge status={trip.status} />

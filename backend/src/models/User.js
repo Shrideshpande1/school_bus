@@ -15,6 +15,7 @@ import mongoose from 'mongoose';
 import { ROLES, ROLE_VALUES } from '../constants/roles.js';
 import { USER_STATUS, AUTH_PROVIDER } from '../constants/domain.js';
 import { publicId, PREFIX } from '../utils/publicId.js';
+import { placeSchema } from './shared/addressSchema.js';
 
 const { Schema } = mongoose;
 
@@ -115,6 +116,16 @@ const userSchema = new Schema(
 
     locale: { type: String, default: 'en-IN', maxlength: 16 },
     avatarUrl: { type: String, maxlength: 500 },
+
+    /**
+     * Where this person lives. In practice this is the parent's home, and it
+     * is what a child's own address defaults to.
+     *
+     * `select: false`: a parent's home address is personal data about a
+     * family, and most reads of a user — a crew list, an audit row, a
+     * notification fan-out — have no business carrying it.
+     */
+    address: { type: placeSchema, default: undefined, select: false },
 
     lastLoginAt: Date,
     lastLoginIp: { type: String, maxlength: 64 },

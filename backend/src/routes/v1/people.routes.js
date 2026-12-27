@@ -14,7 +14,15 @@ import { z } from 'zod';
 import { authenticate } from '../../middleware/authenticate.js';
 import { resolveTenant, requireTenant } from '../../middleware/resolveTenant.js';
 import { authorize, authorizeAny, requireOwnChild } from '../../middleware/authorize.js';
-import { validate, objectId, paginationQuery, email, phone } from '../../middleware/validate.js';
+import {
+  validate,
+  objectId,
+  paginationQuery,
+  email,
+  phone,
+  latitude,
+  longitude,
+} from '../../middleware/validate.js';
 import { writeLimiter } from '../../middleware/rateLimit.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
 import { contextFrom, createCrudController } from '../../controllers/crudController.js';
@@ -51,6 +59,27 @@ router.use(authenticate, resolveTenant, requireTenant);
 /* Students                                                                   */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * A home: the words, and optionally the pin.
+ *
+ * Shared by a child's address and a parent's, because they are the same kind
+ * of thing and a child's usually *is* their parent's. `location` is sent as
+ * plain lat/lng from a map; when it is absent the server geocodes the text if
+ * it can, and leaves the point unset if it cannot.
+ */
+const placeSchema = z.object({
+  line1: z.string().trim().max(200).optional(),
+  line2: z.string().trim().max(200).optional(),
+  area: z.string().trim().max(120).optional(),
+  landmark: z.string().trim().max(200).optional(),
+  city: z.string().trim().max(80).optional(),
+  district: z.string().trim().max(80).optional(),
+  state: z.string().trim().max(80).optional(),
+  postalCode: z.string().trim().max(16).optional(),
+  country: z.string().trim().max(80).optional(),
+  location: z.object({ lat: latitude, lng: longitude }).nullable().optional(),
+});
+
 const studentCreateSchema = z.object({
   admissionNumber: z.string().trim().min(1).max(40),
   firstName: z.string().trim().min(1).max(80),
@@ -69,6 +98,12 @@ const studentCreateSchema = z.object({
     })
     .optional(),
   usesTransport: z.boolean().default(true),
+
+  /*
+   * Where the child is collected from. Left out, a child created with a
+   * parent takes that parent's address — see `studentService.createStudent`.
+   */
+  homeAddress: placeSchema.optional(),
 });
 
 const studentUpdateSchema = studentCreateSchema.partial().extend({

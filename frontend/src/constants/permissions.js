@@ -119,6 +119,8 @@ export const PERMISSIONS = Object.freeze({
   CREW_MESSAGE_SEND: 'crew_message.send',
   CREW_MESSAGE_VIEW: 'crew_message.view',
 
+  ASSISTANT_USE: 'assistant.use',
+
   ORG_CHART_VIEW: 'org_chart.view',
   REPORTS_VIEW: 'reports.view',
   AUDIT_VIEW: 'audit.view',

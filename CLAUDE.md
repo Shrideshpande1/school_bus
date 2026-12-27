@@ -106,6 +106,8 @@ read-only reference; update `docs/` instead.
 | `routes/v1/` | routers |
 | `validators/` | request schemas |
 | `sockets/` | handshake auth, room authorization, tracking handlers |
+| `services/assistant/` | the question-answering layer: `resolver` (no model), `tools` (the contract), `planner`, `composer`, `quota` |
+| `services/llm/` | the only files that talk to a model provider |
 | `services/orgChart/` | the organisation chart: `nodes` (the contract), `branches` (the root), `groups` (the branches that load on demand), `permissions` (which branches a caller gets) |
 | `queues/` `jobs/` | BullMQ queues and workers |
 | `utils/` | publicId, geo, pagination, redaction, idempotency |
@@ -150,11 +152,11 @@ OpenStreetMap tiles.
 | frontend | `npm run dev` | Vite dev server |
 | frontend | `npm run build` | Production build |
 | frontend | `npm test` | Vitest + Testing Library |
+| backend | `npm run check:roadmap` | `ROADMAP.md`'s summary table still adds up to its own rows |
 | frontend | `npm run drive:org` | Drive the organisation chart in a real browser |
 | frontend | `npm run drive:sale` | Drive the whole sale — request, quote, accept, invoice, pay, confirm — in a real browser |
 | frontend | `npm run drive:incident` | Drive a breakdown: the crew report it, the office sends another bus |
 | backend | `npm run check:constants` | The two permission lists agree, and every permission belongs to a role |
-| backend | `npm run check:roadmap` | `ROADMAP.md`'s summary table still adds up to its own rows |
 
 Tests use the `school_bus_test` database on the same Docker MongoDB, so the stack
 must be up before running them.

@@ -134,6 +134,23 @@ export const PERMISSIONS = Object.freeze({
   CREW_MESSAGE_SEND: 'crew_message.send',
   CREW_MESSAGE_VIEW: 'crew_message.view',
 
+  /**
+   * Ask the assistant a question (`M23`).
+   *
+   * Its own permission rather than a reuse of `org_chart.view`, because the
+   * two are withdrawn for different reasons. The chart is a way of reading
+   * the school; the assistant is a way of reading the school *through a third
+   * party's model*. A school that decides it does not want questions leaving
+   * its own infrastructure should be able to say so without also losing the
+   * organisation chart.
+   *
+   * It grants nothing by itself. Every tool the assistant can reach declares
+   * its own permission and is withheld from the model entirely when the asker
+   * does not hold it, so this permission opens the door and decides nothing
+   * about what is behind it.
+   */
+  ASSISTANT_USE: 'assistant.use',
+
   // Back office
   ORG_CHART_VIEW: 'org_chart.view',
   REPORTS_VIEW: 'reports.view',

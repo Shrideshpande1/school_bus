@@ -11,6 +11,9 @@ import { notFound } from '../errors/AppError.js';
 import { recordAudit } from './auditService.js';
 import { diffFields } from './crudService.js';
 import { AUDIT_ACTION } from '../constants/domain.js';
+import { LOCATION_SOURCE } from '../models/shared/addressSchema.js';
+import { withLocation } from './geocodeService.js';
+import { toPoint } from '../utils/geo.js';
 
 /**
  * `status`, `suspendedAt` and `suspendedReason` are not returned.
@@ -20,7 +23,7 @@ import { AUDIT_ACTION } from '../constants/domain.js';
  * PATCH, and a tenant must not be able to lift its own suspension.
  */
 const SAFE_FIELDS =
-  'publicId name slug address location primaryContact emergencyContact ' +
+  'publicId name slug address location locationSource primaryContact emergencyContact ' +
   'timezone locale settings features createdAt';
 
 export async function getOwnSchool(ctx) {
@@ -44,9 +47,66 @@ export async function updateOwnSchool(ctx, data, { req } = {}) {
   const before = await School.findById(ctx.schoolId).lean();
   if (!before) throw notFound('School');
 
+  const patch = { ...data };
+
+  /*
+   * The campus on the map.
+   *
+   * Two ways in, and the order matters. A pin dropped by hand wins: somebody
+   * who knows the gate is on the far side of the compound is better informed
+   * than a geocoder, and `locationSource: MANUAL` is what stops the next save
+   * quietly moving it back. Otherwise, when the address has been written and
+   * there is no point yet, we ask the geocoder — and if that is unconfigured
+   * or unsure, the address is still saved and the map simply waits for a pin.
+   */
+  const pinCleared = patch.location === null;
+
+  if (patch.location) {
+    patch.location = toPoint(patch.location.lat, patch.location.lng);
+    patch.locationSource = LOCATION_SOURCE.MANUAL;
+  } else if (patch.address) {
+    const merged = { ...(before.address ?? {}), ...patch.address };
+    /*
+     * A cleared pin is somebody saying the point is wrong. Carrying the old
+     * one forward because the text happens to match would refuse them in
+     * silence, so the lookup starts from nothing instead.
+     */
+    const located = await withLocation(
+      pinCleared
+        ? { ...merged }
+        : { ...merged, location: before.location, locationSource: before.locationSource },
+      pinCleared ? null : before.address,
+    );
+
+    if (located.location && located.locationSource === LOCATION_SOURCE.GEOCODED) {
+      patch.location = located.location;
+      patch.locationSource = LOCATION_SOURCE.GEOCODED;
+    }
+  }
+
   const flattened = {};
-  for (const [key, value] of Object.entries(data)) {
-    if (value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)) {
+  const unset = {};
+
+  /*
+   * A removed pin is unset, never set to null: a null in a 2dsphere field is
+   * not a point, and the index refuses the next write to the collection
+   * rather than this one, which makes it somebody else's bug to find.
+   */
+  if (pinCleared && patch.location === null) {
+    delete patch.location;
+    if (patch.locationSource === undefined) {
+      unset.location = '';
+      unset.locationSource = '';
+    }
+  }
+
+  for (const [key, value] of Object.entries(patch)) {
+    // `location` is one value — flattening it would write `location.type`
+    // without `location.coordinates` and leave a point the 2dsphere index
+    // refuses on the next write to the collection.
+    if (key === 'location') {
+      flattened.location = value;
+    } else if (value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)) {
       for (const [inner, innerValue] of Object.entries(value)) {
         if (innerValue !== undefined) flattened[`${key}.${inner}`] = innerValue;
       }
@@ -57,7 +117,10 @@ export async function updateOwnSchool(ctx, data, { req } = {}) {
 
   const school = await School.findByIdAndUpdate(
     ctx.schoolId,
-    { $set: flattened },
+    {
+      ...(Object.keys(flattened).length ? { $set: flattened } : {}),
+      ...(Object.keys(unset).length ? { $unset: unset } : {}),
+    },
     { new: true },
   )
     .select(SAFE_FIELDS)

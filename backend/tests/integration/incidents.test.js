@@ -34,6 +34,7 @@ import {
 import { VehicleIncident } from '../../src/models/VehicleIncident.js';
 import { Trip } from '../../src/models/Trip.js';
 import { Bus } from '../../src/models/Bus.js';
+import { Driver } from '../../src/models/Driver.js';
 import { Route } from '../../src/models/Route.js';
 import { Caretaker } from '../../src/models/Caretaker.js';
 import { Student } from '../../src/models/Student.js';
@@ -66,16 +67,41 @@ afterAll(closeTestDb);
 
 const rand = () => Math.random().toString(36).slice(2, 8);
 
-const makeBus = (school, over = {}) =>
-  Bus.create({
+/**
+ * A bus, crewed.
+ *
+ * The crew is not incidental here: a trip is refused without a driver, and
+ * without a caretaker on a vehicle that carries one, so a bus built without
+ * them cannot be given the running trip these tests are about.
+ */
+const makeBus = async (school, over = {}) => {
+  const [driver, caretaker] = await Promise.all([
+    Driver.create({
+      schoolId: school._id,
+      firstName: 'Rahul',
+      lastName: 'Patil',
+      phone: `+91 97${rand().replace(/\D/g, '0').padEnd(9, '0').slice(0, 9)}`,
+    }),
+    Caretaker.create({
+      schoolId: school._id,
+      firstName: 'Sneha',
+      lastName: 'Jadhav',
+      phone: `+91 96${rand().replace(/\D/g, '0').padEnd(9, '0').slice(0, 9)}`,
+    }),
+  ]);
+
+  return Bus.create({
     schoolId: school._id,
     fleetNumber: `BUS-${rand()}`,
     registrationNumber: `MH-${rand()}`,
     chassisNumber: `CH-${rand()}${rand()}`,
     capacity: 40,
     ownershipType: 'SCHOOL',
+    defaultDriverId: driver._id,
+    defaultCaretakerId: caretaker._id,
     ...over,
   });
+};
 
 /**
  * A running trip with one child aboard, which is what makes an incident real.

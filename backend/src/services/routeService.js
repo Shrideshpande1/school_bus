@@ -12,6 +12,7 @@
  */
 import mongoose from 'mongoose';
 import { RouteStop } from '../models/RouteStop.js';
+import { School } from '../models/School.js';
 import { TransportAssignment, assignmentInForceAt } from '../models/TransportAssignment.js';
 import { routeRepo, stopRepo } from '../repositories/index.js';
 import { createCrudService } from './crudService.js';
@@ -107,6 +108,33 @@ export async function listStops(ctx, routeId) {
  * Without a sequence it goes on the end. With one, the stops at and after that
  * position shift down — which is what "insert before stop 3" has to mean.
  */
+/**
+ * One school stop per route, and no more.
+ *
+ * `isSchool` marks the end a run begins and finishes at — the campus. Two of
+ * them on one route means the crew screen, the ETA and every "where does this
+ * run end" question have two answers and no way to choose, and the one that
+ * loses is whichever the code happened to read second. Caught on the way in,
+ * where the office can still see which stop they meant.
+ */
+async function assertSingleSchoolStop(ctx, routeId, { exceptStopId, session } = {}) {
+  const query = RouteStop.findOne({
+    schoolId: ctx.schoolId,
+    routeId,
+    isSchool: true,
+    ...(exceptStopId ? { _id: { $ne: exceptStopId } } : {}),
+  }).select('name');
+
+  const existing = await (session ? query.session(session).lean() : query.lean());
+
+  if (existing) {
+    throw new AppError(
+      ERROR_CODES.CONFLICT,
+      `${existing.name} is already the school stop on this route. A run has one campus end, not two.`,
+    );
+  }
+}
+
 export async function addStop(ctx, routeId, data, { req } = {}) {
   const route = await routeRepo.findByIdOrFail(ctx, routeId);
 
@@ -115,6 +143,8 @@ export async function addStop(ctx, routeId, data, { req } = {}) {
       .sort({ sequence: 1 })
       .session(session)
       .lean();
+
+    if (data.isSchool) await assertSingleSchoolStop(ctx, route._id, { session });
 
     const sequence = data.sequence ?? existing.length + 1;
 
@@ -175,6 +205,10 @@ export async function updateStop(ctx, stopId, data, { req } = {}) {
   const stop = await stopRepo.findByIdOrFail(ctx, stopId, { lean: false });
 
   const { lat, lng, sequence: _sequenceIgnored, ...rest } = data;
+
+  if (rest.isSchool && !stop.isSchool) {
+    await assertSingleSchoolStop(ctx, stop.routeId, { exceptStopId: stop._id });
+  }
 
   // Sequence changes go through `reorderStops`, which can keep the set consistent.
   Object.assign(stop, rest);
@@ -321,6 +355,69 @@ async function withTransaction(fn) {
   }
 }
 
+/**
+ * Put the campus on a route, as the end a run begins and finishes at.
+ *
+ * One call rather than a form, because every field of it is already known:
+ * the name is the school's, the point is the school's, and the position is
+ * the last stop of the list — a morning collects its children and arrives
+ * here. An afternoon walks the same list the other way, which is why one stop
+ * serves both and the flag is `isSchool` rather than `isLastStop`.
+ *
+ * Idempotent: if the route already has a school stop, its position and
+ * coordinates are brought back into line with the campus instead of a second
+ * one being created.
+ */
+export async function ensureSchoolStop(ctx, routeId, { req } = {}) {
+  const route = await routeRepo.findByIdOrFail(ctx, routeId);
+
+  const school = await School.findById(ctx.schoolId).select('name location').lean();
+
+  if (!school?.location) {
+    throw conflict(
+      'The school has no location yet. Set the campus on the map in Settings, then add it to the route.',
+      ERROR_CODES.CONFLICT,
+      { missing: 'SCHOOL_LOCATION' },
+    );
+  }
+
+  const existing = await RouteStop.findOne({
+    schoolId: ctx.schoolId,
+    routeId: route._id,
+    isSchool: true,
+  });
+
+  if (existing) {
+    existing.location = school.location;
+    await existing.save();
+    return existing.toObject();
+  }
+
+  const last = await RouteStop.find({ schoolId: ctx.schoolId, routeId: route._id })
+    .sort({ sequence: -1 })
+    .limit(1)
+    .lean();
+
+  const stop = await RouteStop.create({
+    schoolId: ctx.schoolId,
+    routeId: route._id,
+    name: school.name,
+    sequence: (last[0]?.sequence ?? 0) + 1,
+    location: school.location,
+    isSchool: true,
+  });
+
+  await recordAudit({
+    action: AUDIT_ACTION.ROUTE_UPDATED,
+    req,
+    schoolId: ctx.schoolId,
+    target: { type: 'Route', id: route._id, publicId: route.publicId, label: route.name },
+    context: { change: 'school stop added', stop: stop.name },
+  });
+
+  return stop.toObject();
+}
+
 export default {
   listRoutes,
   getRoute,
@@ -331,4 +428,5 @@ export default {
   updateStop,
   reorderStops,
   removeStop,
+  ensureSchoolStop,
 };

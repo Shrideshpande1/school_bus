@@ -14,6 +14,7 @@
  */
 import mongoose from 'mongoose';
 import { publicId, PREFIX } from '../utils/publicId.js';
+import { placeSchema } from './shared/addressSchema.js';
 
 const { Schema } = mongoose;
 
@@ -90,6 +91,23 @@ const studentSchema = new Schema(
     },
 
     /**
+     * Where the child is collected from and returned to.
+     *
+     * Its own field rather than a read-through to the parent's, because the
+     * two are not always the same place and the difference is the one that
+     * matters: a child who lives with a grandparent is collected there, while
+     * the fee-paying parent lives across town. `studentService` copies the
+     * parent's address in when a child is created and nothing else is given,
+     * so the common case costs nobody a second form.
+     *
+     * `select: false`, with the rest of what could harm a child if disclosed.
+     * A home address is exactly that: it is read deliberately, by somebody
+     * holding `student.view`, and the read is auditable — never swept into a
+     * list response.
+     */
+    homeAddress: { type: placeSchema, default: undefined, select: false },
+
+    /**
      * Whether the child uses school transport at all. A day scholar who walks
      * home still has a student record; they simply have no assignment.
      */
@@ -118,6 +136,14 @@ studentSchema.index({ schoolId: 1, classId: 1, sectionId: 1 });
 studentSchema.index({ schoolId: 1, isActive: 1, usesTransport: 1 });
 studentSchema.index({ schoolId: 1, lastName: 1, firstName: 1 });
 studentSchema.index({ parentUserIds: 1 });
+/*
+ * Sparse, because most of this collection has no point until a school fills
+ * the addresses in, and a 2dsphere index over missing values is what the
+ * comment in `shared/pointSchema.js` warns about. Used to answer "which stop
+ * is nearest this child" and "which children are far from the stop they were
+ * put on".
+ */
+studentSchema.index({ 'homeAddress.location': '2dsphere' }, { sparse: true });
 
 studentSchema.virtual('fullName').get(function fullName() {
   return [this.firstName, this.lastName].filter(Boolean).join(' ');

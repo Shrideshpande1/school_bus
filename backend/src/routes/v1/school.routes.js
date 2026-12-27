@@ -23,7 +23,7 @@ import { z } from 'zod';
 import { authenticate } from '../../middleware/authenticate.js';
 import { resolveTenant, requireTenant } from '../../middleware/resolveTenant.js';
 import { authorize } from '../../middleware/authorize.js';
-import { validate } from '../../middleware/validate.js';
+import { validate, latitude, longitude } from '../../middleware/validate.js';
 import { writeLimiter } from '../../middleware/rateLimit.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
 import { contextFrom } from '../../controllers/crudController.js';
@@ -47,12 +47,25 @@ const updateSchema = z.object({
     .object({
       line1: z.string().trim().max(200).optional(),
       line2: z.string().trim().max(200).optional(),
+      /** The locality — the part of an Indian address a driver actually uses. */
+      area: z.string().trim().max(120).optional(),
+      landmark: z.string().trim().max(200).optional(),
       city: z.string().trim().max(80).optional(),
+      district: z.string().trim().max(80).optional(),
       state: z.string().trim().max(80).optional(),
       postalCode: z.string().trim().max(16).optional(),
       country: z.string().trim().max(80).optional(),
     })
     .optional(),
+
+  /*
+   * The campus pin, dropped on a map.
+   *
+   * Sent as plain lat/lng rather than GeoJSON: a form has two numbers, and
+   * the [lng, lat] inversion is the single most common geographic bug there
+   * is. `toPoint` does the conversion in one place.
+   */
+  location: z.object({ lat: latitude, lng: longitude }).nullable().optional(),
   primaryContact: contact.optional(),
   emergencyContact: contact.optional(),
   timezone: z.string().trim().max(64).optional(),

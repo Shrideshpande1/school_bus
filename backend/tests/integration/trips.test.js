@@ -29,6 +29,8 @@ import { Trip } from '../../src/models/Trip.js';
 import { TripStudent } from '../../src/models/TripStudent.js';
 import { AttendanceEvent } from '../../src/models/AttendanceEvent.js';
 import { Bus } from '../../src/models/Bus.js';
+import { Driver } from '../../src/models/Driver.js';
+import { Caretaker } from '../../src/models/Caretaker.js';
 import { Student } from '../../src/models/Student.js';
 import { Route } from '../../src/models/Route.js';
 import { RouteStop } from '../../src/models/RouteStop.js';
@@ -73,6 +75,25 @@ async function buildWorld(schoolId) {
     { schoolId, routeId: route._id, name: 'School Gate', sequence: 2, isSchool: true, location: { type: 'Point', coordinates: [76.5804, 18.4288] } },
   ]);
 
+  /*
+   * The bus comes crewed. A trip is refused without a driver — and without a
+   * caretaker on a vehicle that carries one — because a trip naming nobody is
+   * matched to nobody by `crewTripsToday` and so can never be worked.
+   */
+  const driver = await Driver.create({
+    schoolId,
+    firstName: 'Rahul',
+    lastName: 'Patil',
+    phone: `+91 91000 ${10000 + n}`,
+  });
+
+  const caretaker = await Caretaker.create({
+    schoolId,
+    firstName: 'Sneha',
+    lastName: 'Jadhav',
+    phone: `+91 91000 ${20000 + n}`,
+  });
+
   const bus = await Bus.create({
     schoolId,
     fleetNumber: `BUS-${n}`,
@@ -80,6 +101,8 @@ async function buildWorld(schoolId) {
     registrationNumber: `MH-24-TR-${1000 + n}`,
     chassisNumber: `TRIPCHASSIS-${n}`,
     capacity: 40,
+    defaultDriverId: driver._id,
+    defaultCaretakerId: caretaker._id,
   });
 
   const students = await Student.create(
@@ -103,7 +126,7 @@ async function buildWorld(schoolId) {
     });
   }
 
-  return { schoolClass, route, stops, bus, students };
+  return { schoolClass, route, stops, bus, students, driver, caretaker };
 }
 
 const newTrip = (overrides = {}) =>

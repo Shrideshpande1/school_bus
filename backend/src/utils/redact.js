@@ -222,6 +222,126 @@ export function scrubText(value, max = MAX_STRING) {
   return out.length > max ? `${out.slice(0, max)}…[truncated]` : out;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Contact tokenisation (`M23`)                                               */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Keeping a child's phone number away from a third-party model.
+ *
+ * `redact()` above is for logs, and it is the wrong tool here: it destroys the
+ * value, and the assistant has to be able to *answer* with a phone number. What
+ * is needed is the opposite — carry the value past the model without the model
+ * seeing it.
+ *
+ * So a tool result's contact fields are swapped for opaque tokens before the
+ * payload is handed to Gemini. The model composes a sentence containing the
+ * token; the server puts the real values back afterwards. Google receives the
+ * shape of the answer and never the digits.
+ *
+ * **Why contact fields and not names.** Names are load-bearing — "which bus is
+ * Aarav on" cannot be answered by a model that cannot read "Aarav" — and the
+ * audience for this feature can already read every one of these records on a
+ * screen. Phone numbers, email addresses and home addresses are the opposite:
+ * they contribute nothing to the model's reasoning, and they are the fields
+ * whose disclosure is a child-safety incident rather than an embarrassment.
+ * Drawing the line here buys most of the protection for none of the quality.
+ *
+ * The map lives in the request that made it. It is never cached, never written
+ * to Redis and never logged — a token that outlives its map is just a leak with
+ * an extra step.
+ */
+
+/** Field names whose value is a contact detail, however it is nested. */
+const CONTACT_KEYS = [
+  'phone',
+  'mobile',
+  'telephone',
+  'altphone',
+  'alternatephone',
+  'whatsapp',
+  'email',
+  'address',
+  'addressline1',
+  'addressline2',
+  'homeaddress',
+  'residentialaddress',
+  'pickupaddress',
+  'dropaddress',
+  'guardianphone',
+  'guardianemail',
+  'emergencycontact',
+  'emergencyphone',
+  'contactnumber',
+];
+
+const isContactKey = (key) => {
+  const k = normalizeKey(key);
+  return CONTACT_KEYS.includes(k) || CONTACT_KEYS.some((c) => k.endsWith(c));
+};
+
+/**
+ * A token the model will copy through verbatim.
+ *
+ * The guillemets matter. They are characters a model will not helpfully
+ * "correct", they do not occur in the data, and they make an unsubstituted
+ * token obvious on screen rather than invisible — a token that leaked into a
+ * user's answer should look wrong, not look like a value.
+ */
+const token = (n) => `\u00abc${n}\u00bb`;
+const TOKEN_PATTERN = /\u00abc\d+\u00bb/g;
+
+/**
+ * Replace every contact value in `value` with a token.
+ *
+ * @param {*} value anything JSON-shaped; never mutated
+ * @returns {{ safe: *, map: Map<string, string> }}
+ */
+export function tokeniseContacts(value) {
+  const map = new Map();
+  let n = 0;
+
+  const walk = (node, depth = 0) => {
+    if (node === null || node === undefined) return node;
+    if (depth >= MAX_DEPTH) return '[Object]';
+    if (Array.isArray(node)) return node.map((v) => walk(v, depth + 1));
+    if (node instanceof Date) return node.toISOString();
+    if (typeof node !== 'object') return node;
+
+    const out = {};
+    for (const [key, val] of Object.entries(node)) {
+      if (isContactKey(key) && typeof val === 'string' && val.trim()) {
+        const t = token((n += 1));
+        map.set(t, val);
+        out[key] = t;
+      } else if (isSensitiveKey(key)) {
+        // A password hash has no business in a tool result at all, but if one
+        // ever arrives it must not reach the model either.
+        out[key] = REDACTED;
+      } else {
+        out[key] = walk(val, depth + 1);
+      }
+    }
+    return out;
+  };
+
+  return { safe: walk(value), map };
+}
+
+/**
+ * Put the real contact values back into text the model wrote.
+ *
+ * A token the map does not know is replaced with a plain phrase rather than
+ * left on screen: the model inventing a token is a hallucination, and a
+ * hallucinated reference must not be shown as though it were a withheld value.
+ */
+export function restoreContacts(text, map) {
+  if (typeof text !== 'string' || !map?.size) {
+    return typeof text === 'string' ? text.replace(TOKEN_PATTERN, '[not available]') : text;
+  }
+  return text.replace(TOKEN_PATTERN, (t) => map.get(t) ?? '[not available]');
+}
+
 /**
  * Pino `redact.paths`. Pino redacts by path rather than by key name, so the
  * common carriers of credentials are listed explicitly; `redact()` above handles

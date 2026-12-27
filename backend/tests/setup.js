@@ -25,6 +25,20 @@ process.env.JWT_ACCESS_SECRET ||= 'test-access-secret-at-least-32-characters-lon
 process.env.JWT_REFRESH_SECRET ||= 'test-refresh-secret-at-least-32-characters-long-x';
 process.env.MONGODB_TEST_URI ||= 'mongodb://localhost:27017/school_bus_test?replicaSet=rs0';
 
+/*
+ * The assistant never calls Google from a test run.
+ *
+ * `.env` is loaded above, so a developer with a real `GEMINI_API_KEY` would
+ * otherwise have every run of the suite make live calls against a free tier
+ * counted in a couple of hundred requests a day — spending the deployment's
+ * budget on tests, and making the result depend on a third party being up.
+ *
+ * Unsetting it also puts the assistant on its no-model path, which is the
+ * path a deployment without a key actually runs, and therefore the one worth
+ * testing. The planner is exercised against a stub where it needs to be.
+ */
+delete process.env.GEMINI_API_KEY;
+
 // A separate Redis database, so a test run cannot evict development state.
 process.env.REDIS_KEY_PREFIX = 'schoolbus-test';
 

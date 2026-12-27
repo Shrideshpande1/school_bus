@@ -75,6 +75,10 @@ export function GoogleMapView({
   followBusId,
   showGeofences = false,
   className = 'h-full w-full',
+  /** Called with `{lat, lng}` when the map is clicked, for placing a pin. */
+  onPick,
+  /** A pin already placed, drawn where it is. */
+  pin,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -272,6 +276,33 @@ export function GoogleMapView({
     for (const p of points) bounds.extend({ lat: p.lat, lng: p.lng });
     mapRef.current.fitBounds(bounds, 48);
   }, [buses, stops, path, ready]);
+
+  /* Clicking the map places a pin — a campus, a home. */
+  useEffect(() => {
+    if (!ready || !onPick) return;
+
+    const listener = mapRef.current.addListener('click', (event) => {
+      onPick({ lat: event.latLng.lat(), lng: event.latLng.lng() });
+    });
+
+    return () => listener.remove();
+  }, [ready, onPick]);
+
+  /* The pin itself, kept in step with whatever has been chosen. */
+  useEffect(() => {
+    if (!ready) return undefined;
+
+    if (!pin) return undefined;
+
+    const marker = new window.google.maps.Marker({
+      map: mapRef.current,
+      position: { lat: pin.lat, lng: pin.lng },
+      title: pin.label ?? 'Chosen point',
+      zIndex: 999,
+    });
+
+    return () => marker.setMap(null);
+  }, [pin, ready]);
 
   useEffect(() => {
     if (!ready || !followBusId) return;

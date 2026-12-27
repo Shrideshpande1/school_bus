@@ -16,7 +16,15 @@ import { z } from 'zod';
 import { authenticate } from '../../middleware/authenticate.js';
 import { resolveTenant, requireTenant } from '../../middleware/resolveTenant.js';
 import { authorize } from '../../middleware/authorize.js';
-import { validate, objectId, paginationQuery, email, phone } from '../../middleware/validate.js';
+import {
+  validate,
+  objectId,
+  paginationQuery,
+  email,
+  phone,
+  latitude,
+  longitude,
+} from '../../middleware/validate.js';
 import { writeLimiter } from '../../middleware/rateLimit.js';
 import { PERMISSIONS as P } from '../../constants/permissions.js';
 import { SCHOOL_SCOPED_ROLES } from '../../constants/roles.js';
@@ -38,6 +46,26 @@ const idParam = z.object({ id: objectId });
  */
 const roleEnum = z.enum(SCHOOL_SCOPED_ROLES);
 
+/**
+ * Where this person lives.
+ *
+ * In practice a parent's home, and the address a child inherits when one is
+ * created without its own. Held under one schema so the two cannot drift
+ * apart in shape.
+ */
+const placeSchema = z.object({
+  line1: z.string().trim().max(200).optional(),
+  line2: z.string().trim().max(200).optional(),
+  area: z.string().trim().max(120).optional(),
+  landmark: z.string().trim().max(200).optional(),
+  city: z.string().trim().max(80).optional(),
+  district: z.string().trim().max(80).optional(),
+  state: z.string().trim().max(80).optional(),
+  postalCode: z.string().trim().max(16).optional(),
+  country: z.string().trim().max(80).optional(),
+  location: z.object({ lat: latitude, lng: longitude }).nullable().optional(),
+});
+
 const createSchema = z.object({
   role: roleEnum,
   email,
@@ -49,6 +77,7 @@ const createSchema = z.object({
   contractorId: objectId.nullable().optional(),
   /** For a PARENT. Verified to be students of this school. */
   childStudentIds: z.array(objectId).max(20).optional(),
+  address: placeSchema.optional(),
   // No password field. One is generated and returned once; see userService.
 });
 
@@ -60,6 +89,7 @@ const updateSchema = z.object({
   staffId: objectId.nullable().optional(),
   contractorId: objectId.nullable().optional(),
   childStudentIds: z.array(objectId).max(20).optional(),
+  address: placeSchema.optional(),
 });
 
 const listQuery = paginationQuery.extend({

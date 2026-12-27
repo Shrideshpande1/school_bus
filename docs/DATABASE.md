@@ -80,7 +80,7 @@ against it. Collapsing them would make every flat tyre an emergency.
 | `caretakers` | Own the student manifest on a bus that carries one. |
 | `teachers` | See their own classes only. |
 | `classes` | Class with embedded sections. Model name `SchoolClass`. |
-| `students` | Enrolment. Carries **no** bus or route fields. |
+| `students` | Enrolment. Carries **no** bus or route fields. Holds `homeAddress`. |
 
 ### Transport
 | Collection | Purpose |
@@ -192,6 +192,36 @@ this kind of system. Every boundary goes through `toPoint(lat, lng)` and
 `fromPoint(point)` in `utils/geo.js` rather than building the array by hand, and
 the API accepts and returns human-ordered `{ lat, lng }`.
 
+## Addresses, and the points they mean
+
+One shape, in `models/shared/addressSchema.js`, used wherever somebody lives:
+
+- `addressSchema` — the words alone: `line1`, `line2`, `area`, `landmark`,
+  `city`, `district`, `state`, `postalCode`, `country` (default `India`).
+  `landmark` is not decoration; in much of the country it is the only thing
+  that finds a house.
+- `placeSchema` — the same words plus `location` (a GeoJSON point),
+  `locationSource` (`MANUAL` or `GEOCODED`) and `geocodedAt`.
+
+| Where | Field | Shape |
+|---|---|---|
+| `schools` | `address` + top-level `location`, `locationSource` | text + point |
+| `students` | `homeAddress` | `placeSchema`, `select: false` |
+| `users` | `address` | `placeSchema`, `select: false` |
+
+The school's point stays at the top of its document rather than inside
+`address`: it predates the shared shape and every map in the product reads it
+there. Moving it would be a destructive change for no gain.
+
+`locationSource` is the whole rule. `MANUAL` means a person dropped the pin,
+and nothing recomputes it — somebody who knows the gate is on the far side of
+the compound outranks a geocoder. `GEOCODED` is re-derived only when the
+address text actually changes. A geocoding key is optional; without one every
+address is stored as text and simply has no point.
+
+Points on a `placeSchema` are indexed `2dsphere` and sparse, because most
+addresses have no point for most of a school's first week.
+
 ## Sensitive fields
 
 Fields that could harm a child if disclosed are `select: false`, so a careless
@@ -200,11 +230,11 @@ an explicit opt-in, and that read is audited.
 
 | Collection | Hidden by default |
 |---|---|
-| `students` | `medicalNotes`, `dateOfBirth`, `authorizedPickups`, `photoKey` |
+| `students` | `medicalNotes`, `dateOfBirth`, `authorizedPickups`, `photoKey`, `homeAddress` |
 | `buses` | `chassisNumber`, `engineNumber` |
 | `drivers` | `licenceNumber` |
 | `contractors` | `registrationNumber`, `taxId` |
-| `users` | `passwordHash`, `googleSub` |
+| `users` | `passwordHash`, `googleSub`, `address` |
 
 ## Tenant scoping
 

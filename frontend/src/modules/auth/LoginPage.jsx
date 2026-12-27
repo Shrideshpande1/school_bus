@@ -9,7 +9,7 @@ import { Bus, LogIn } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.js';
 import { login, clearError } from '../../store/authSlice.js';
 import { homePathForRole } from '../../router/homePath.js';
-import { Button, Input, Alert, Card } from '../../components/ui/index.js';
+import { Button, Input, PasswordInput, Alert, Card } from '../../components/ui/index.js';
 import { GoogleSignInButton } from './GoogleSignInButton.jsx';
 
 /**
@@ -19,9 +19,20 @@ import { GoogleSignInButton } from './GoogleSignInButton.jsx';
  * predates whatever the current policy says, and rejecting it client-side would
  * lock someone out of their own account with a message about a rule they never
  * agreed to. The policy applies when a password is *set*, not when it is typed.
+ *
+ * An email address is not case-sensitive, so the form lower-cases it rather
+ * than treating `Shri@` and `shri@` as different people. A phone keyboard
+ * capitalises the first letter by default, which is how most of these arrive.
+ * The server lower-cases it too; doing it here as well is what keeps the typed
+ * text and the account that is looked up the same thing.
  */
 const schema = z.object({
-  email: z.string().trim().min(1, 'Enter your email address.').email('Enter a valid email address.'),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, 'Enter your email address.')
+    .email('Enter a valid email address.'),
   password: z.string().min(1, 'Enter your password.'),
   schoolSlug: z.string().trim().optional(),
 });
@@ -108,14 +119,18 @@ export function LoginPage() {
               type="email"
               autoComplete="username"
               inputMode="email"
+              // Phone keyboards capitalise and autocorrect by default; an
+              // address is neither a sentence nor a word in the dictionary.
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               required
               error={errors.email?.message}
               {...register('email')}
             />
 
-            <Input
+            <PasswordInput
               label="Password"
-              type="password"
               autoComplete="current-password"
               required
               error={errors.password?.message}
@@ -127,6 +142,9 @@ export function LoginPage() {
                 label="School code"
                 hint="For example: alpha-school"
                 autoComplete="organization"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 error={errors.schoolSlug?.message}
                 {...register('schoolSlug')}
               />

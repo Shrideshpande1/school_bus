@@ -9,7 +9,7 @@ import { api, unwrap, normalizeError } from '../../api/client.js';
 import { useAuth } from '../../hooks/useAuth.js';
 import { logout } from '../../store/authSlice.js';
 import { addToast } from '../../store/uiSlice.js';
-import { Alert, Button, Card, CardBody, Input } from '../../components/ui/index.js';
+import { Alert, Button, Card, CardBody, PasswordInput } from '../../components/ui/index.js';
 
 /**
  * The gate for an account still on the password its administrator typed.
@@ -115,26 +115,23 @@ export function ChangePasswordRequired() {
           )}
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-            <Input
+            <PasswordInput
               label="Temporary password"
-              type="password"
               autoComplete="current-password"
               required
               error={errors.currentPassword?.message}
               {...register('currentPassword')}
             />
-            <Input
+            <PasswordInput
               label="New password"
-              type="password"
               autoComplete="new-password"
               required
               hint="At least 12 characters."
               error={errors.newPassword?.message}
               {...register('newPassword')}
             />
-            <Input
+            <PasswordInput
               label="Confirm new password"
-              type="password"
               autoComplete="new-password"
               required
               error={errors.confirmPassword?.message}
