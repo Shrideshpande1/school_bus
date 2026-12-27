@@ -18,6 +18,7 @@ import { lazy, Suspense } from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 import {
   BarChart3,
+  BookOpen,
   Bus,
   Building2,
   CalendarDays,
@@ -82,6 +83,12 @@ const DocumentsPage = lazy(() => import('../modules/files/DocumentsPage.jsx'));
 const FamilyFilesPage = lazy(() => import('../modules/parent/FamilyFilesPage.jsx'));
 const FamilyJourneyPage = lazy(() => import('../modules/parent/FamilyJourneyPage.jsx'));
 const SchoolBillingPage = lazy(() => import('../modules/billing/SchoolBillingPage.jsx'));
+/*
+ * The manual. Lazy like everything else, and worth the split: it is ten
+ * questions of prose and ten charts, and nobody downloads it until they open
+ * it.
+ */
+const ManualPage = lazy(() => import('../modules/manual/ManualPage.jsx'));
 
 /**
  * Sidebar definition for the desk portals. Filtered by permission at render.
@@ -177,6 +184,17 @@ const adminNavigation = [
       { to: '/platform', label: 'All schools', icon: Globe, permissions: [P.CROSS_TENANT_ACCESS] },
     ],
   },
+  /*
+   * The manual, in its own group at the foot of the rail.
+   *
+   * Not `tenantScoped` and behind no permission: a system admin with no school
+   * selected still needs to be told what the order of work is, and that is the
+   * state they are in when they most need telling.
+   */
+  {
+    label: 'Help',
+    items: [{ to: '/manual', label: 'Manual', icon: BookOpen }],
+  },
 ];
 
 /**
@@ -236,6 +254,10 @@ const contractorNavigation = [
       { to: '/routes', label: 'Routes I run', icon: MapPin, permissions: [P.ROUTE_VIEW] },
     ],
   },
+  {
+    label: 'Help',
+    items: [{ to: '/manual', label: 'Manual', icon: BookOpen }],
+  },
 ];
 
 /** Wrap a lazy screen so its chunk can load without blanking the shell. */
@@ -292,6 +314,12 @@ export const router = createBrowserRouter([
               { path: 'platform', element: gated([P.CROSS_TENANT_ACCESS], <PlatformPage />) },
               { path: 'settings', element: gated([P.SCHOOL_VIEW], <SettingsPage />) },
               { path: 'profile', element: screen(<ProfilePage />) },
+              /*
+               * No permission gate. The manual is the screen somebody opens
+               * when another one has already refused them, and a help page
+               * that can itself answer 403 is worse than none.
+               */
+              { path: 'manual', element: screen(<ManualPage />) },
             ],
           },
 
@@ -309,6 +337,9 @@ export const router = createBrowserRouter([
               // screen for it: a school announcement reached everyone except
               // the people driving the buses.
               { path: 'notifications', element: gated([P.NOTIFICATION_VIEW], <NotificationCentrePage />) },
+              // The same page inside the crew shell, so opening it does not
+              // take a driver out of the interface they are working in.
+              { path: 'manual', element: screen(<ManualPage />) },
             ],
           },
 
@@ -335,6 +366,7 @@ export const router = createBrowserRouter([
               // The same profile screen inside the parent shell: the admin
               // layout would show a sidebar filtered down to nothing.
               { path: 'account', element: screen(<ProfilePage />) },
+              { path: 'manual', element: screen(<ManualPage />) },
             ],
           },
 

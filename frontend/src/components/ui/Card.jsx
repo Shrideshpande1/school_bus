@@ -44,8 +44,16 @@ export function CardHeader({ title, description, action, className, children }) 
   );
 }
 
-export const CardBody = ({ className, children }) => (
-  <div className={clsx('px-4 py-4', className)}>{children}</div>
+/*
+ * The rest is passed through — `id`, `hidden`, `aria-*`. `Card` has always
+ * done this; the body not doing it meant any caller that needed to point an
+ * `aria-controls` at it, or collapse it, had to abandon the kit and hand-roll
+ * the padding.
+ */
+export const CardBody = ({ className, children, ...props }) => (
+  <div className={clsx('px-4 py-4', className)} {...props}>
+    {children}
+  </div>
 );
 
 export const CardFooter = ({ className, children }) => (

@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, CheckCircle2, UserPlus } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BookOpen, CheckCircle2, UserPlus } from 'lucide-react';
 
 import { trips as tripsApi, drivers as driversApi, caretakers as caretakersApi } from '../../api/resources.js';
 import { useRecord, useMutation } from '../../hooks/useResource.js';
@@ -66,9 +66,25 @@ export function DayReadiness({ serviceDate, onChanged }) {
         title="Before the buses go"
         description="Every piece a trip needs, and where to add the ones that are missing"
         action={
-          <Badge tone={allClear ? 'ok' : blocked.length ? 'danger' : 'warn'}>
-            {summary.ready} of {summary.total} buses ready
-          </Badge>
+          <div className="flex items-center gap-2">
+            {/*
+              This panel names what is missing; it does not explain why the
+              order exists. Somebody reading a red line for the first time
+              usually wants both, and this is the one screen in the product
+              where we know they are stuck.
+            */}
+            <Link
+              to="/manual#create-a-trip"
+              className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 underline dark:text-brand-300"
+            >
+              <BookOpen className="h-3 w-3" aria-hidden />
+              How a day gets on the road
+            </Link>
+
+            <Badge tone={allClear ? 'ok' : blocked.length ? 'danger' : 'warn'}>
+              {summary.ready} of {summary.total} buses ready
+            </Badge>
+          </div>
         }
       />
 

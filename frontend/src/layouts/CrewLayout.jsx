@@ -10,6 +10,7 @@ import { roleLabel } from '../constants/roles.js';
 import { IconButton } from '../components/ui/index.js';
 import { ThemeToggle } from '../components/layout/ThemeToggle.jsx';
 import { NotificationBell } from '../components/layout/NotificationBell.jsx';
+import { ManualLink } from '../components/layout/ManualLink.jsx';
 import { ToastRegion } from '../components/layout/ToastRegion.jsx';
 
 /**
@@ -77,6 +78,14 @@ export function CrewLayout() {
         </NavLink>
 
         <NotificationBell to="/crew/notifications" />
+
+        {/*
+         * The bottom bar is four tabs and stays four: it is reached with a
+         * thumb on a moving bus and is not the place for a reference page.
+         * The manual sits in the header, where the other read-only controls
+         * already are.
+         */}
+        <ManualLink to="/crew/manual" />
 
         <ThemeToggle />
         <IconButton icon={LogOut} label="Sign out" onClick={() => dispatch(logout())} />

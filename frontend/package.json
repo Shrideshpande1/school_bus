@@ -31,7 +31,8 @@
     "drive:billing": "node scripts/drive-billing.mjs",
     "drive:sale": "node scripts/drive-sale.mjs",
     "drive:theme": "node scripts/drive-theme.mjs",
-    "drive:session": "node scripts/drive-session.mjs"
+    "drive:session": "node scripts/drive-session.mjs",
+    "drive:manual": "node scripts/drive-manual.mjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "^1.1.5",

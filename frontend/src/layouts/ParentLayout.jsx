@@ -19,6 +19,7 @@ import { logout } from '../store/authSlice.js';
 import { IconButton } from '../components/ui/index.js';
 import { ThemeToggle } from '../components/layout/ThemeToggle.jsx';
 import { NotificationBell } from '../components/layout/NotificationBell.jsx';
+import { ManualLink } from '../components/layout/ManualLink.jsx';
 import { ToastRegion } from '../components/layout/ToastRegion.jsx';
 import { SideNav } from '../components/layout/SideNav.jsx';
 
@@ -117,6 +118,7 @@ export function ParentLayout() {
 
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <NotificationBell to="/family/notifications" />
+            <ManualLink to="/family/manual" />
             <ThemeToggle />
             {/* Exactly one Sign out is rendered: this one, or the rail's. */}
             <IconButton

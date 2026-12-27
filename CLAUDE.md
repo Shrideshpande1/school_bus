@@ -60,6 +60,11 @@ Only read the files relevant to the current task.
 - Do not make destructive schema changes without migration/backward-compatibility planning.
 - Do not invent APIs or fields when a model already exists; inspect existing code first.
 - Keep UI compact, professional, accessible and mobile-friendly.
+- The in-app manual describes the product as it is. If an answer in
+  `frontend/src/modules/manual/manualContent.js` no longer matches the screens,
+  the manual is the bug; fix it there rather than writing around it. Its links
+  are checked against the router by `frontend/tests/manual.test.jsx`, so a
+  renamed screen fails the suite.
 - Never expose a parent to buses/students outside their authorized relationships.
 - Driver/caretaker UI must minimize interaction while the vehicle is moving.
 - Emergency and student-safety records must be retained according to configured policy and must not be silently deleted.
@@ -120,6 +125,7 @@ read-only reference; update `docs/` instead.
 | `components/ui/` | the shared component kit |
 | `components/map/` | `MapView` provider abstraction |
 | `modules/orgchart/` | the organisation canvas: React Flow + dagre, branches opening in place, with a drawer and per-node actions |
+| `modules/manual/` | the in-app manual: ten questions, their steps and their flowcharts. `manualContent.js` is content and nothing else; `FlowChart.jsx` draws a flow with no graph library |
 | `layouts/` | Admin, Crew, Parent, Public shells |
 | `modules/` | feature folders |
 | `hooks/` `store/` `router/` `utils/` | as named |
@@ -156,6 +162,7 @@ OpenStreetMap tiles.
 | frontend | `npm run drive:org` | Drive the organisation chart in a real browser |
 | frontend | `npm run drive:sale` | Drive the whole sale — request, quote, accept, invoice, pay, confirm — in a real browser |
 | frontend | `npm run drive:incident` | Drive a breakdown: the crew report it, the office sends another bus |
+| frontend | `npm run drive:manual` | Drive the manual in all three shells, including the deep link from the Trips readiness panel and the printed copy |
 | backend | `npm run check:constants` | The two permission lists agree, and every permission belongs to a role |
 
 Tests use the `school_bus_test` database on the same Docker MongoDB, so the stack

@@ -300,3 +300,57 @@
     @apply text-base;
   }
 }
+
+/**
+ * Printing the manual.
+ *
+ * The one page in this product somebody will want on paper: a new office
+ * manager reading it away from a screen, or a page pinned up beside the desk
+ * where the day is put together.
+ *
+ * Opening the ten questions is not done here. Preflight hides `[hidden]` with
+ * `!important` from `@layer base`, and an important declaration in the first
+ * layer outranks every later one, so no rule written below could reveal a
+ * closed section. `ManualPage` opens them on `beforeprint` instead.
+ *
+ * What is left for CSS is the shell: a navigation rail and a sticky header are
+ * not information, they are chrome, and on paper they are half the first page.
+ *
+ * Scoped to `.manual`, so no other screen's print behaviour changes.
+ */
+@media print {
+  body:has(.manual) {
+    background: #fff;
+  }
+
+  /* The rail, the headers, the toasts, the banners: none of it is content. */
+  body:has(.manual) aside,
+  body:has(.manual) header,
+  body:has(.manual) nav {
+    display: none !important;
+  }
+
+  /* The shell reserves the rail's width with padding; on paper there is none. */
+  body:has(.manual) main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  body:has(.manual) > div {
+    padding-left: 0 !important;
+  }
+
+  /* Controls that do nothing on paper. */
+  .manual .manual-hide-print {
+    display: none !important;
+  }
+
+  /* A question and its chart should not be split across a page break. */
+  .manual li > div {
+    break-inside: avoid;
+  }
+
+  /* Links are useless as colour here, and the underline already carries them. */
+  .manual a {
+    color: inherit;
+  }
+}

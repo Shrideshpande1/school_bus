@@ -17,6 +17,7 @@ import { IconButton } from '../components/ui/index.js';
 import { ToastRegion } from '../components/layout/ToastRegion.jsx';
 import { ThemeToggle } from '../components/layout/ThemeToggle.jsx';
 import { NotificationBell } from '../components/layout/NotificationBell.jsx';
+import { ManualLink } from '../components/layout/ManualLink.jsx';
 import { SubscriptionBanner } from '../components/layout/SubscriptionBanner.jsx';
 import { SideNav } from '../components/layout/SideNav.jsx';
 import { SchoolSwitcher } from '../modules/platform/SchoolSwitcher.jsx';
@@ -158,6 +159,7 @@ export function AppLayout({ navigation = [], title }) {
    */
   const headerTools = (
     <>
+      <ManualLink to="/manual" buttonClassName={SHELL_ICON} />
       <AskBar className={SHELL_ICON} />
       <NotificationBell align="left" buttonClassName={SHELL_ICON} />
       <ThemeToggle variant="shell" size="sm" />
@@ -267,6 +269,7 @@ export function AppLayout({ navigation = [], title }) {
             </NavLink>
 
             <div className="ml-auto flex shrink-0 items-center gap-1">
+              <ManualLink to="/manual" />
               <AskBar />
               <NotificationBell />
               <ThemeToggle />

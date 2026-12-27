@@ -54,6 +54,12 @@ the crew's phone:
 is missing, and which screen fixes it. The Trips page renders it above the
 list.
 
+This section is also the in-app manual's first question, at `/manual`, written
+for somebody signed in rather than for somebody reading the repository —
+`frontend/src/modules/manual/manualContent.js`. The two have to agree: this
+file is the source of truth, and the manual's tests check only that its links
+still resolve, not that its prose is still true. Change this and read that.
+
 ### Where everybody lives
 
 The campus, a child's home and a parent's home are the same kind of fact: an
