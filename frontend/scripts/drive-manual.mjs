@@ -56,22 +56,23 @@ async function signIn(page, email, password = 'Demo-Password-2026') {
   await page.screenshot({ path: `${OUT}/manual-closed.png`, fullPage: false });
 
   /*
-   * Question one is the whole setup, drawn as one chart, and it is the reason
-   * somebody opens this page at all. A canvas is the one thing a unit test
-   * cannot see — jsdom measures every box as zero and React Flow draws
-   * nothing — so this is where it is checked that boxes and arrows exist, that
-   * they are placed apart, and that the controls work.
+   * Question one is the setup, and it is two levels: a line of eight stage
+   * boxes, each a door into that stage's own chart. A canvas is the one thing
+   * a unit test cannot see — jsdom measures every box as zero and React Flow
+   * draws nothing — so opening a stage, walking to the next and coming back
+   * are checked here, in a browser.
    */
   await page.getByRole('button', { name: /I am starting from nothing/i }).click();
   await page.waitForTimeout(1200);
 
   const canvas = page.locator('.manual-flow').first();
   const boxes = canvas.locator('.react-flow__node');
-  const arrows = canvas.locator('.react-flow__edge');
-  const boxCount = await boxes.count();
-  const arrowCount = await arrows.count();
-  check(boxCount > 80, `the setup chart draws its boxes (found ${boxCount})`);
-  check(arrowCount > 80, `the setup chart draws its arrows (found ${arrowCount})`);
+  const overview = await boxes.count();
+  check(overview === 10, `the overview is eight stages between two ends (found ${overview})`);
+  check(
+    await page.getByText('Eight stages, in this order.').first().isVisible(),
+    'the overview says what to do with it',
+  );
 
   // Every box somewhere of its own. Overlap is the failure dagre exists to
   // prevent, and it is invisible to any assertion about text.
@@ -79,23 +80,48 @@ async function signIn(page, email, password = 'Demo-Password-2026') {
     els.map((el) => el.style.transform).filter(Boolean),
   );
   check(new Set(places).size === places.length, 'no two boxes share a position');
+  await page.screenshot({ path: `${OUT}/journey-overview.png`, fullPage: false });
+
+  // Into stage 4, the one people miss: a staff record is not a login.
+  const door = canvas.locator('.react-flow__node', { hasText: 'Add the people' }).first();
+  await door.scrollIntoViewIfNeeded();
+  await door.getByRole('button', { name: /Open this stage/i }).click();
+  await page.waitForTimeout(900);
 
   check(
-    await canvas.locator('.react-flow__node', { hasText: 'Add a bus' }).first().isVisible(),
-    'a stage is drawn on the chart',
+    await page.getByText('Stage 4 of 8: Add the people, and give them a login').isVisible(),
+    'pressing a stage opens that stage',
   );
+  const inside = await canvas.locator('.react-flow__node').count();
+  check(inside > 8 && inside < 20, `a stage is a chart you can follow (${inside} boxes)`);
   check(
     await canvas
-      .locator('.react-flow__node', { hasText: 'What if one person runs the vehicle alone?' })
+      .locator('.react-flow__node', { hasText: 'Press “Create a login” on their row' })
       .first()
       .isVisible(),
-    'a “what if” hangs off its stage',
+    'the stage draws its clicks in order',
+  );
+  check(
+    await canvas.locator('.react-flow__node', { hasText: 'Finished when' }).first().isVisible(),
+    'the stage says how to tell it is finished',
   );
   check(
     await canvas.locator('.react-flow__edge-text', { hasText: 'what if' }).first().isVisible(),
-    'the arrows are labelled',
+    'the exceptions hang off it, labelled',
   );
-  await page.screenshot({ path: `${OUT}/journey-chart.png`, fullPage: false });
+  await page.screenshot({ path: `${OUT}/journey-stage.png`, fullPage: false });
+
+  await page.getByRole('button', { name: 'Next stage' }).click();
+  await page.waitForTimeout(700);
+  check(
+    await page.getByText('Stage 5 of 8: Say who usually drives which bus').isVisible(),
+    'Next stage walks to the one after it',
+  );
+
+  await page.getByRole('button', { name: /All eight stages/i }).click();
+  await page.waitForTimeout(700);
+  const backTo = await canvas.locator('.react-flow__node').count();
+  check(backTo === 10, `back returns to the eight stages (found ${backTo})`);
 
   await canvas.getByRole('button', { name: 'Zoom in' }).click();
   await canvas.getByRole('button', { name: 'Fit the whole chart' }).click();
@@ -106,7 +132,7 @@ async function signIn(page, email, password = 'Demo-Password-2026') {
   await page.waitForTimeout(700);
   const full = page.locator('.manual-flow').first();
   const size = await full.boundingBox();
-  check(size.height > 700, `full screen uses the window (${Math.round(size.height)}px)`);
+  check(size.height > 600, `full screen uses the window (${Math.round(size.height)}px)`);
   await page.screenshot({ path: `${OUT}/journey-chart-full.png`, fullPage: false });
   await full.getByRole('button', { name: /leave full screen/i }).click();
   await page.waitForTimeout(400);

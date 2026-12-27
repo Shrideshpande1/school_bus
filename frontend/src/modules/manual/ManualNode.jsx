@@ -1,7 +1,7 @@
 import { Handle, Position } from '@xyflow/react';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
-import { ExternalLink } from 'lucide-react';
+import { ArrowRight, ExternalLink } from 'lucide-react';
 
 import { isDiamond } from './flowGraph.js';
 
@@ -113,6 +113,28 @@ export function ManualNode({ data }) {
       {data.detail && (
         <p className={clsx('mt-0.5 text-[11px] leading-snug', kind.detail)}>{data.detail}</p>
       )}
+      {data.drillLabel && (
+        <p className={clsx('mt-1 text-[11px] font-medium', kind.detail)}>{data.drillLabel}</p>
+      )}
+      {data.drill && (
+        /*
+         * A real button, not only a clickable box. The box is clickable too —
+         * that is the obvious gesture — but a reader on a keyboard needs
+         * something that takes focus and answers Enter, and anybody at all
+         * needs to be told the box is a door before they press it.
+         */
+        <button
+          type="button"
+          className="nodrag nopan mt-1.5 inline-flex items-center gap-1 rounded-sm bg-brand-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-brand-700"
+          onClick={(event) => {
+            event.stopPropagation();
+            data.onDrill?.(data.drill);
+          }}
+        >
+          Open this stage
+          <ArrowRight className="size-3" aria-hidden="true" />
+        </button>
+      )}
       {data.to && (
         <Link
           to={data.to}
@@ -132,7 +154,25 @@ export function ManualNode({ data }) {
 
   return (
     <>
-      <Handle type="target" position={Position.Top} className="!opacity-0" isConnectable={false} />
+      {/*
+        Four handles, two pairs. Down the page for the sequence; out to the
+        right for an exception, which is drawn hanging off the side precisely
+        so it cannot be mistaken for the next step.
+      */}
+      <Handle
+        id="down"
+        type="target"
+        position={Position.Top}
+        className="!opacity-0"
+        isConnectable={false}
+      />
+      <Handle
+        id="side"
+        type="target"
+        position={Position.Left}
+        className="!opacity-0"
+        isConnectable={false}
+      />
 
       {diamond ? (
         /*
@@ -161,7 +201,10 @@ export function ManualNode({ data }) {
             'size-full overflow-hidden border px-3 py-2',
             kind.shape,
             kind.box,
-            data.kind === 'start' || data.kind === 'end' ? 'flex flex-col justify-center text-center' : '',
+            data.kind === 'start' || data.kind === 'end'
+              ? 'flex flex-col justify-center text-center'
+              : '',
+            data.drill && 'cursor-pointer hover:ring-2 hover:ring-brand-400',
           )}
           title={kind.word}
         >
@@ -169,7 +212,20 @@ export function ManualNode({ data }) {
         </div>
       )}
 
-      <Handle type="source" position={Position.Bottom} className="!opacity-0" isConnectable={false} />
+      <Handle
+        id="down"
+        type="source"
+        position={Position.Bottom}
+        className="!opacity-0"
+        isConnectable={false}
+      />
+      <Handle
+        id="side"
+        type="source"
+        position={Position.Right}
+        className="!opacity-0"
+        isConnectable={false}
+      />
     </>
   );
 }

@@ -20,7 +20,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { MANUAL } from '../src/modules/manual/manualContent.js';
 import { JOURNEY } from '../src/modules/manual/journey.js';
 import { ManualPage } from '../src/modules/manual/ManualPage.jsx';
-import { deriveEdges, journeyToFlow, toGraph } from '../src/modules/manual/flowGraph.js';
+import { deriveEdges, journeyToCharts, toGraph } from '../src/modules/manual/flowGraph.js';
 import { router } from '../src/router/index.jsx';
 
 /** Every path the router serves, as a full path from the root. */
@@ -233,32 +233,91 @@ describe('the charts', () => {
     }
   });
 
-  it('folds the setup journey into one chart, with nothing left floating', () => {
-    const flow = journeyToFlow(JOURNEY);
-    const ids = new Set(flow.nodes.map((n) => n.id));
+  /*
+   * The setup is nine charts, not one. The overview is a line of doors; each
+   * stage is a straight spine with its exceptions to the side. What is worth
+   * testing is that no content fell between the two levels, and that no door
+   * leads to a chart that is not there.
+   */
+  it('splits the setup into an overview and one chart per stage', () => {
+    const { root, charts, order } = journeyToCharts(JOURNEY);
 
-    // A box per stage, per click, per rule, per skipped stage, plus the two
-    // ends — and the two ends are what make it read as one route rather than
-    // eight unrelated lists.
-    const expected =
-      JOURNEY.stages.length +
-      JOURNEY.stages.reduce((n, s) => n + s.steps.length + s.rules.length + (s.skip ? 1 : 0) + 1, 0) +
-      2;
-    expect(flow.nodes).toHaveLength(expected);
-    expect(ids.size).toBe(flow.nodes.length);
+    expect(order).toEqual(JOURNEY.stages.map((stage) => stage.id));
+    // A box per stage, plus the two ends.
+    expect(root.nodes).toHaveLength(JOURNEY.stages.length + 2);
 
-    for (const edge of flow.edges) {
-      expect(ids.has(edge.from) && ids.has(edge.to), `${edge.from}→${edge.to}`).toBe(true);
+    const doors = root.nodes.filter((node) => node.drill);
+    expect(doors).toHaveLength(JOURNEY.stages.length);
+    for (const door of doors) {
+      expect(charts[door.drill], `${door.drill} has a chart behind it`).toBeTruthy();
     }
 
-    const reached = new Set(flow.edges.map((e) => e.to));
-    for (const node of flow.nodes.filter((n) => n.kind !== 'start')) {
-      expect(reached.has(node.id), `nothing leads to ${node.id}`).toBe(true);
+    // The overview is a single line: every box leads to the next, nothing
+    // hangs off it.
+    const ids = new Set(root.nodes.map((node) => node.id));
+    expect(root.edges).toHaveLength(root.nodes.length - 1);
+    for (const edge of root.edges) {
+      expect(ids.has(edge.from) && ids.has(edge.to)).toBe(true);
+      expect(edge.aside).toBeUndefined();
+    }
+  });
+
+  it('keeps every step and every rule, one level down', () => {
+    const { charts } = journeyToCharts(JOURNEY);
+
+    for (const stage of JOURNEY.stages) {
+      const chart = charts[stage.id];
+      const text = chart.nodes.map((node) => `${node.label} ${node.detail ?? ''}`).join(' ');
+
+      for (const step of stage.steps) {
+        expect(text, `${stage.id} keeps “${step.label}”`).toContain(step.label);
+      }
+      for (const rule of stage.rules) {
+        expect(text, `${stage.id} keeps its rule`).toContain(rule.text ?? rule.q);
+      }
+      expect(text).toContain(stage.done);
+      if (stage.skip) expect(text).toContain(stage.skip);
+    }
+  });
+
+  it('runs a straight spine through every stage, with the exceptions to one side', () => {
+    const { charts } = journeyToCharts(JOURNEY);
+
+    for (const stage of JOURNEY.stages) {
+      const chart = charts[stage.id];
+      const spine = chart.edges.filter((edge) => !edge.aside);
+
+      // One click leads to the next, and the last leads to the finishing
+      // test: a reader following the solid line cannot take a wrong turn.
+      expect(spine).toHaveLength(stage.steps.length + 1);
+      for (const edge of spine) {
+        expect(spine.filter((other) => other.from === edge.from)).toHaveLength(1);
+      }
+
+      // Small enough to hold in the head. This is the number the whole split
+      // exists to keep down.
+      expect(chart.nodes.length, `${stage.id} is a chart somebody can follow`).toBeLessThan(20);
+
+      const ids = new Set(chart.nodes.map((node) => node.id));
+      const reached = new Set(chart.edges.map((edge) => edge.to));
+      for (const edge of chart.edges) {
+        expect(ids.has(edge.from) && ids.has(edge.to)).toBe(true);
+      }
+      for (const node of chart.nodes.slice(1)) {
+        expect(reached.has(node.id), `${stage.id}: nothing leads to ${node.id}`).toBe(true);
+      }
     }
   });
 
   it('lays every box out somewhere of its own', () => {
-    for (const flow of [...MANUAL.filter((e) => e.flow).map((e) => e.flow), journeyToFlow(JOURNEY)]) {
+    const book = journeyToCharts(JOURNEY);
+    const every = [
+      ...MANUAL.filter((e) => e.flow).map((e) => e.flow),
+      book.root,
+      ...book.order.map((id) => book.charts[id]),
+    ];
+
+    for (const flow of every) {
       const { nodes, edges } = toGraph(flow);
 
       expect(nodes).toHaveLength(flow.nodes.length);
